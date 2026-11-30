@@ -46,11 +46,13 @@
   .stmttbl td.bal.zero{color:var(--gray);font-weight:400}
   .stmttbl td,.stmttbl th{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .stmttbl td.coil,.stmttbl th.coil{font-family:var(--mono);text-align:left}
-  .stmttbl tr.grouprow td{background:var(--rowtint,#eef3fb);font-weight:800;color:var(--ink);font-family:var(--mono);border-top:2px solid var(--line,#e5e7eb);padding-top:7px;padding-bottom:7px}
-  .stmttbl tr.grouprow .gsum{font-weight:600;color:var(--gray);font-family:inherit}
-  .stmttbl tr.coilrow td{font-weight:700}
-  .stmttbl tr.piecerow td.item{padding-left:20px}
+  .stmttbl tr.groupstart td{border-top:2px solid var(--line,#d7dde6)}
+  .stmttbl tr.coilrow td{background:var(--rowtint,#f2f6fc)}
+  .stmttbl tr.coilrow td.coil{font-weight:800}
+  .stmttbl tr.piecerow td.item{padding-left:22px}
   .stmttbl tr.piecerow td.item::before{content:'\21B3  ';color:var(--gray)}
+  .stmttbl tbody tr:hover td{background:#eaf1fb}
+  .stmttbl td,.stmttbl th{padding-top:7px;padding-bottom:7px}
   .bdg{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.5;white-space:nowrap}
   .bdg-instock{background:#e3f2e8;color:#1b7a3d}
   .bdg-partly{background:#fdf0d5;color:#8a6100}
@@ -284,21 +286,9 @@ function drawStmt(){
   keys.forEach(k=>{
     const g=groups.get(k);
     g.sort((a,b)=> ((a.Cat==='coil'?0:1)-(b.Cat==='coil'?0:1)) || String(a.Date).localeCompare(String(b.Date)));
-    const coilRow=g.find(r=>r.Cat==='coil');
-    const label=coilRow?coilRow.CoilNo:(g[0].CoilNo||'—');
     const pcs=g.filter(r=>r.Cat!=='coil');
-    const recv=coilRow?coilRow.Qty:0;
-    const produced=pcs.reduce((s,r)=>s+r.Qty,0);
-    const soldG=g.reduce((s,r)=>s+r.Sold,0);
-    const balG=g.reduce((s,r)=>s+r.OnHand,0);
-    const roll=`${pcs.length} pc${pcs.length===1?'':'s'}`
-      + (recv?` · coil ${fMT(recv)} MT`:'')
-      + (produced?` · produced ${fMT(produced)} MT`:'')
-      + (soldG>0.0005?` · sold ${fMT(soldG)} MT`:'')
-      + ` · balance ${fMT(balG)} MT`;
-    h+=`<tr class="grouprow"><td class="coil" colspan="11">${esc(label)} <span class="gsum">— ${roll}</span></td></tr>`;
-    g.forEach(r=>{
-      const cls=r.Cat==='coil'?'coilrow':'piecerow';
+    g.forEach((r,i)=>{
+      const cls=(r.Cat==='coil'?'coilrow':'piecerow')+(i===0?' groupstart':'');
       const pcCell=r.Cat==='coil'?(pcs.length||'') : '1';
       h+=`<tr class="${cls}"><td class="coil">${esc(r.CoilNo||'')}</td><td class="num">${fdate(r.Date)}</td><td class="item">${esc(r.ItemName)}<div class="muted">${esc(r.ItemCode)}${r.BatchNum?' · '+esc(r.BatchNum):''}</div></td><td class="num">${r.T||''}</td><td class="num">${r.W||''}</td><td class="num">${r.L||''}</td><td class="muted">${esc(r.Grade)}</td><td class="num"><b>${fMT(r.Qty)}</b></td><td class="num">${pcCell}</td>${balCell(r.OnHand)}<td><span class="bdg bdg-${badgeCls(r.Status)}">${esc(r.Status)}</span></td></tr>`;
     });
