@@ -1027,10 +1027,14 @@ async function handlerWheels(req, res){
       return res.status(200).end(Buffer.from(b64, "base64"));
     }
     if (req.method === "GET" && fmt === "alpng"){
-      const png = await cachedPng("al", 300);
+      const png = await cachedPng("al", 60);
       res.setHeader("Content-Type", "image/png");
       res.setHeader("Content-Disposition", 'inline; filename="BSC_AshokLeyland_Stock_' + new Date().toISOString().slice(0,10).replace(/-/g,"") + '.png"');
-      res.setHeader("Cache-Control", "public, max-age=300");
+      // no-store so the plain /al-stock.png URL (used by WATI's template sample) is never held
+      // by Vercel's edge, the browser, or Meta — every fetch gets the current render.
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+      res.setHeader("CDN-Cache-Control", "no-store");
+      res.setHeader("Vercel-CDN-Cache-Control", "no-store");
       return res.status(200).end(png);
     }
     if (req.method === "GET" && fmt === "stockpng"){
