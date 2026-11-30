@@ -38,9 +38,12 @@
   .subtab.active{color:var(--accent,#1e63c7);border-bottom-color:var(--accent,#1e63c7)}
   /* ---- statement table ---- */
   .stmttbl{table-layout:fixed;width:100%}
-  .stmttbl col.s-coil{width:14%}.stmttbl col.s-dt{width:9%}.stmttbl col.s-item{width:25%}
-  .stmttbl col.s-thk{width:7%}.stmttbl col.s-wid{width:7%}.stmttbl col.s-len{width:8%}
-  .stmttbl col.s-grd{width:12%}.stmttbl col.s-qty{width:9%}.stmttbl col.s-st{width:13%}
+  .stmttbl col.s-coil{width:12%}.stmttbl col.s-dt{width:7%}.stmttbl col.s-item{width:21%}
+  .stmttbl col.s-thk{width:6%}.stmttbl col.s-wid{width:6%}.stmttbl col.s-len{width:6%}
+  .stmttbl col.s-grd{width:10%}.stmttbl col.s-qty{width:8%}.stmttbl col.s-pcs{width:5%}
+  .stmttbl col.s-bal{width:8%}.stmttbl col.s-st{width:11%}
+  .stmttbl td.bal{font-weight:700;color:var(--accent,#1e63c7)}
+  .stmttbl td.bal.zero{color:var(--gray);font-weight:400}
   .stmttbl td,.stmttbl th{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .stmttbl td.coil,.stmttbl th.coil{font-family:var(--mono);text-align:left}
   .stmttbl tr.grouprow td{background:var(--rowtint,#eef3fb);font-weight:800;color:var(--ink);font-family:var(--mono);border-top:2px solid var(--line,#e5e7eb);padding-top:7px;padding-bottom:7px}
@@ -275,8 +278,9 @@ function drawStmt(){
     return a.localeCompare(b);
   });
 
-  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl stmttbl"><colgroup><col class="s-coil"><col class="s-dt"><col class="s-item"><col class="s-thk"><col class="s-wid"><col class="s-len"><col class="s-grd"><col class="s-qty"><col class="s-st"></colgroup><thead><tr><th class="coil">Coil No</th><th class="num">Date</th><th>Item Description</th><th class="num">Thk</th><th class="num">Width</th><th class="num">Length</th><th>Grade</th><th class="num">Qty (MT)</th><th>Status</th></tr></thead><tbody>`;
-  if(!keys.length){ h+=`<tr><td colspan="9"><div class="empty">No rows for this filter.</div></td></tr>`; }
+  const balCell=v=>`<td class="num bal${v>0.0005?'':' zero'}">${fMT(v)}</td>`;
+  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl stmttbl"><colgroup><col class="s-coil"><col class="s-dt"><col class="s-item"><col class="s-thk"><col class="s-wid"><col class="s-len"><col class="s-grd"><col class="s-qty"><col class="s-pcs"><col class="s-bal"><col class="s-st"></colgroup><thead><tr><th class="coil">Coil No</th><th class="num">Date</th><th>Item Description</th><th class="num">Thk</th><th class="num">Width</th><th class="num">Length</th><th>Grade</th><th class="num">Qty (MT)</th><th class="num">Pcs</th><th class="num">Balance (MT)</th><th>Status</th></tr></thead><tbody>`;
+  if(!keys.length){ h+=`<tr><td colspan="11"><div class="empty">No rows for this filter.</div></td></tr>`; }
   keys.forEach(k=>{
     const g=groups.get(k);
     g.sort((a,b)=> ((a.Cat==='coil'?0:1)-(b.Cat==='coil'?0:1)) || String(a.Date).localeCompare(String(b.Date)));
@@ -284,11 +288,19 @@ function drawStmt(){
     const label=coilRow?coilRow.CoilNo:(g[0].CoilNo||'—');
     const pcs=g.filter(r=>r.Cat!=='coil');
     const recv=coilRow?coilRow.Qty:0;
-    const oh=g.reduce((s,r)=>s+r.OnHand,0);
-    h+=`<tr class="grouprow"><td class="coil" colspan="9">${esc(label)} <span class="gsum">— ${pcs.length} piece${pcs.length===1?'':'s'}${recv?` · coil ${fMT(recv)} MT`:''} · on-hand ${fMT(oh)} MT</span></td></tr>`;
+    const produced=pcs.reduce((s,r)=>s+r.Qty,0);
+    const soldG=g.reduce((s,r)=>s+r.Sold,0);
+    const balG=g.reduce((s,r)=>s+r.OnHand,0);
+    const roll=`${pcs.length} pc${pcs.length===1?'':'s'}`
+      + (recv?` · coil ${fMT(recv)} MT`:'')
+      + (produced?` · produced ${fMT(produced)} MT`:'')
+      + (soldG>0.0005?` · sold ${fMT(soldG)} MT`:'')
+      + ` · balance ${fMT(balG)} MT`;
+    h+=`<tr class="grouprow"><td class="coil" colspan="11">${esc(label)} <span class="gsum">— ${roll}</span></td></tr>`;
     g.forEach(r=>{
       const cls=r.Cat==='coil'?'coilrow':'piecerow';
-      h+=`<tr class="${cls}"><td class="coil">${esc(r.CoilNo||'')}</td><td class="num">${fdate(r.Date)}</td><td class="item">${esc(r.ItemName)}<div class="muted">${esc(r.ItemCode)}${r.BatchNum?' · '+esc(r.BatchNum):''}</div></td><td class="num">${r.T||''}</td><td class="num">${r.W||''}</td><td class="num">${r.L||''}</td><td class="muted">${esc(r.Grade)}</td><td class="num"><b>${fMT(r.Qty)}</b></td><td><span class="bdg bdg-${badgeCls(r.Status)}">${esc(r.Status)}</span></td></tr>`;
+      const pcCell=r.Cat==='coil'?(pcs.length||'') : '1';
+      h+=`<tr class="${cls}"><td class="coil">${esc(r.CoilNo||'')}</td><td class="num">${fdate(r.Date)}</td><td class="item">${esc(r.ItemName)}<div class="muted">${esc(r.ItemCode)}${r.BatchNum?' · '+esc(r.BatchNum):''}</div></td><td class="num">${r.T||''}</td><td class="num">${r.W||''}</td><td class="num">${r.L||''}</td><td class="muted">${esc(r.Grade)}</td><td class="num"><b>${fMT(r.Qty)}</b></td><td class="num">${pcCell}</td>${balCell(r.OnHand)}<td><span class="bdg bdg-${badgeCls(r.Status)}">${esc(r.Status)}</span></td></tr>`;
     });
   });
   h+=`</tbody></table></div></div>`;
