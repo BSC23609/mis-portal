@@ -38,10 +38,10 @@
   .subtab.active{color:var(--accent,#1e63c7);border-bottom-color:var(--accent,#1e63c7)}
   /* ---- statement table ---- */
   .stmttbl{table-layout:fixed;width:100%}
-  .stmttbl col.s-coil{width:12%}.stmttbl col.s-dt{width:7%}.stmttbl col.s-item{width:21%}
+  .stmttbl col.s-coil{width:10%}.stmttbl col.s-dt{width:9%}.stmttbl col.s-age{width:5%}.stmttbl col.s-item{width:19%}
   .stmttbl col.s-thk{width:6%}.stmttbl col.s-wid{width:6%}.stmttbl col.s-len{width:6%}
-  .stmttbl col.s-grd{width:10%}.stmttbl col.s-qty{width:8%}.stmttbl col.s-pcs{width:5%}
-  .stmttbl col.s-bal{width:8%}.stmttbl col.s-st{width:11%}
+  .stmttbl col.s-grd{width:9%}.stmttbl col.s-qty{width:7%}.stmttbl col.s-pcs{width:4%}
+  .stmttbl col.s-bal{width:8%}.stmttbl col.s-st{width:10%}
   .stmttbl td.bal{font-weight:700;color:var(--accent,#1e63c7)}
   .stmttbl td.bal.zero{color:var(--gray);font-weight:400}
   .stmttbl td,.stmttbl th{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -280,9 +280,11 @@ function drawStmt(){
     return a.localeCompare(b);
   });
 
+  const fdmy=s=>{const m=String(s||'').slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}-${m[2]}-${m[1]}`:'';};
+  const fageN=s=>{const n=ageDays(s);return n==null?'':String(n);};
   const balCell=v=>`<td class="num bal${v>0.0005?'':' zero'}">${fMT(v)}</td>`;
-  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl stmttbl"><colgroup><col class="s-coil"><col class="s-dt"><col class="s-item"><col class="s-thk"><col class="s-wid"><col class="s-len"><col class="s-grd"><col class="s-qty"><col class="s-pcs"><col class="s-bal"><col class="s-st"></colgroup><thead><tr><th class="coil">Coil No</th><th class="num">Date</th><th>Item Description</th><th class="num">Thk</th><th class="num">Width</th><th class="num">Length</th><th>Grade</th><th class="num">Qty (MT)</th><th class="num">Pcs</th><th class="num">Balance (MT)</th><th>Status</th></tr></thead><tbody>`;
-  if(!keys.length){ h+=`<tr><td colspan="11"><div class="empty">No rows for this filter.</div></td></tr>`; }
+  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl stmttbl"><colgroup><col class="s-coil"><col class="s-dt"><col class="s-age"><col class="s-item"><col class="s-thk"><col class="s-wid"><col class="s-len"><col class="s-grd"><col class="s-qty"><col class="s-pcs"><col class="s-bal"><col class="s-st"></colgroup><thead><tr><th class="coil">Coil No</th><th class="num">Date</th><th class="num">Aging</th><th>Item Description</th><th class="num">Thk</th><th class="num">Width</th><th class="num">Length</th><th>Grade</th><th class="num">Qty (MT)</th><th class="num">Pcs</th><th class="num">Balance (MT)</th><th>Status</th></tr></thead><tbody>`;
+  if(!keys.length){ h+=`<tr><td colspan="12"><div class="empty">No rows for this filter.</div></td></tr>`; }
   keys.forEach(k=>{
     const g=groups.get(k);
     g.sort((a,b)=> ((a.Cat==='coil'?0:1)-(b.Cat==='coil'?0:1)) || String(a.Date).localeCompare(String(b.Date)));
@@ -290,7 +292,7 @@ function drawStmt(){
     g.forEach((r,i)=>{
       const cls=(r.Cat==='coil'?'coilrow':'piecerow')+(i===0?' groupstart':'');
       const pcCell=r.Cat==='coil'?(pcs.length||'') : '1';
-      h+=`<tr class="${cls}"><td class="coil">${esc(r.CoilNo||'')}</td><td class="num">${fdate(r.Date)}</td><td class="item">${esc(r.ItemName)}<div class="muted">${esc(r.ItemCode)}${r.BatchNum?' · '+esc(r.BatchNum):''}</div></td><td class="num">${r.T||''}</td><td class="num">${r.W||''}</td><td class="num">${r.L||''}</td><td class="muted">${esc(r.Grade)}</td><td class="num"><b>${fMT(r.Qty)}</b></td><td class="num">${pcCell}</td>${balCell(r.OnHand)}<td><span class="bdg bdg-${badgeCls(r.Status)}">${esc(r.Status)}</span></td></tr>`;
+      h+=`<tr class="${cls}"><td class="coil">${esc(r.CoilNo||'')}</td><td class="num">${fdmy(r.Date)}</td><td class="num">${fageN(r.Date)}</td><td class="item">${esc(r.ItemName)}<div class="muted">${esc(r.ItemCode)}${r.BatchNum?' · '+esc(r.BatchNum):''}</div></td><td class="num">${r.T||''}</td><td class="num">${r.W||''}</td><td class="num">${r.L||''}</td><td class="muted">${esc(r.Grade)}</td><td class="num"><b>${fMT(r.Qty)}</b></td><td class="num">${pcCell}</td>${balCell(r.OnHand)}<td><span class="bdg bdg-${badgeCls(r.Status)}">${esc(r.Status)}</span></td></tr>`;
     });
   });
   h+=`</tbody></table></div></div>`;
