@@ -2505,25 +2505,21 @@ async function alStockModel(){
   const num = v => parseFloat(v)||0;
   const catOf = n => /COIL/i.test(n||"") ? "coil" : (/PLATE/i.test(n||"") ? "plate" : "sheet");
   const ageDaysSrv = s => { const m=String(s||"").slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/); if(!m) return null; const t=new Date(); const n=Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+m[1],+m[2]-1,+m[3]))/86400000); return n>=0?n:null; };
-  const pieceCount = {}, maxAge = {};
-  coils.forEach(c=>{ const k=c.ItemName||""; pieceCount[k]=(pieceCount[k]||0)+1; const a=ageDaysSrv(c.GRPODate); if(a!=null) maxAge[k]=Math.max(maxAge[k]??-1,a); });
-  function group(cat){
-    const gg = {};
-    stock.filter(r=>catOf(r.ItemName)===cat).forEach(r=>{
-      const k = r.ItemName||"";
-      const o = gg[k] ??= { name:k, grade:r.Grade||"", thk:num(r.Thickness), wid:num(r.Width), mt:0 };
-      o.mt += num(r.OnHand);
-    });
-    // ascending: thickness → width → qty
-    return Object.values(gg).map(o=>({ ...o, n: pieceCount[o.name]||0, aging: (o.name in maxAge ? maxAge[o.name] : null) }))
-      .sort((a,b)=> (a.thk-b.thk) || (a.wid-b.wid) || (a.mt-b.mt));
+  // one row per coil/piece (from al_coils.csv), sorted by aging DESCENDING (oldest first; no-date last)
+  function pieces(cat){
+    const k = x => (x.aging==null ? -1 : x.aging);
+    return coils.filter(c=>catOf(c.ItemName)===cat).map(c=>({
+      name:c.ItemName||"", coil:c.CoilNo||"", grade:c.Grade||"",
+      thk:num(c.Thickness), wid:num(c.Width), qty:num(c.Quantity),
+      aging: ageDaysSrv(c.GRPODate)
+    })).sort((a,b)=> (k(b)-k(a)) || a.name.localeCompare(b.name) || String(a.coil).localeCompare(String(b.coil)));
   }
-  const coilItems = group("coil"), plateItems = group("plate"), sheetItems = group("sheet");
-  const tot = arr => ({ mt: arr.reduce((a,r)=>a+r.mt,0), n: arr.reduce((a,r)=>a+r.n,0) });
-  const coilT = tot(coilItems), plateT = tot(plateItems), sheetT = tot(sheetItems);
+  const coilP = pieces("coil"), plateP = pieces("plate"), sheetP = pieces("sheet");
+  const tot = arr => ({ mt: arr.reduce((a,r)=>a+r.qty,0), n: arr.length, items: new Set(arr.map(r=>r.name)).size });
+  const coilT = tot(coilP), plateT = tot(plateP), sheetT = tot(sheetP);
   const asof = new Date().toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"});
   const dateDMY = new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"Asia/Kolkata"});
-  return { coilItems, plateItems, sheetItems, coilT, plateT, sheetT, totalMt: coilT.mt+plateT.mt+sheetT.mt, asof, dateDMY };
+  return { coilP, plateP, sheetP, coilT, plateT, sheetT, totalMt: coilT.mt+plateT.mt+sheetT.mt, asof, dateDMY };
 }
 function alStockSvg(M){
   const els=[];
@@ -2546,31 +2542,30 @@ function alStockSvg(M){
     els.push(`<rect x="${ox}" y="${oy}" width="${tw}" height="${y-oy}" fill="none" stroke="#9fb3c4" stroke-width="1"/>`);
     return y;
   }
-  const cols = cntLabel => [
-    {t:"Item", w:312, align:"l"},
-    {t:"Grade", w:146, align:"l"},
-    {t:"Thk", w:56, align:"r"},
-    {t:"Width", w:66, align:"r"},
-    {t:"On-hand (MT)", w:116, align:"r"},
-    {t:cntLabel, w:72, align:"r"},
-    {t:"Aging", w:72, align:"r"},
+  const cols = coilLabel => [
+    {t:"Item", w:330, align:"l"},
+    {t:coilLabel, w:175, align:"l"},
+    {t:"Grade", w:160, align:"l"},
+    {t:"Qty (MT)", w:120, align:"r"},
+    {t:"Aging", w:80, align:"r"},
   ];
-  const tableW = 312+146+56+66+116+72+72;
+  const tableW = 330+175+160+120+80;
   const L=16, W=L+tableW+L;
   rect(0,0,W,36,"#2f9fe0"); txt(W/2,24,"ASHOK LEYLAND — STOCK AT BHARAT STEEL (CHENNAI)",{size:18,bold:true,fill:"#ffffff",anchor:"middle"});
   let y=50;
   rect(L,y,210,27,"#ffe08a"); txt(L+105,y+18,"As on "+M.dateDMY,{size:14,bold:true,fill:"#5a4500",anchor:"middle"});
   txt(W-L, y+18, "Total "+f3IN(M.totalMt)+" MT", {size:14,bold:true,fill:"#0e2a47",anchor:"end"}); y+=40;
-  function section(title, items, T, cntLabel, unitWord, emptyMsg){
-    const rows = items.map(r=>({v:[r.name, r.grade, dimT(r.thk), dimW(r.wid), f3IN(r.mt), r.n||"", (r.aging!=null?String(r.aging):"")]}))
-      .concat([{v:["Grand Total","","","",f3IN(T.mt),T.n||"",""],gt:true}]);
-    return drawTable(L, y, title+"  ("+items.length+" items · "+f3IN(T.mt)+" MT · "+T.n+" "+unitWord+")",
-      cols(cntLabel), items.length?rows:[{v:[emptyMsg,"","","","","",""]}]);
+  // one row per piece, with its coil number; sorted by aging descending
+  function section(title, rowsData, T, coilLabel, unitWord, emptyMsg){
+    const rows = rowsData.map(r=>({v:[r.name, r.coil||"-", r.grade, f3IN(r.qty), (r.aging!=null?String(r.aging):"")]}))
+      .concat([{v:["Grand Total","","",f3IN(T.mt),""],gt:true}]);
+    return drawTable(L, y, title+"  ("+T.items+" items · "+f3IN(T.mt)+" MT · "+T.n+" "+unitWord+")",
+      cols(coilLabel), rowsData.length?rows:[{v:[emptyMsg,"","","",""]}]);
   }
-  // 1. Coils  2. Plates  3. Sheets  (each ascending thk → width → qty)
-  y = section("COILS",  M.coilItems,  M.coilT,  "Coils",  "coils",  "No coil stock.");  y += 18;
-  y = section("PLATES", M.plateItems, M.plateT, "Pieces", "pieces", "No plate stock."); y += 18;
-  y = section("SHEETS", M.sheetItems, M.sheetT, "Pieces", "pieces", "No sheet stock.");
+  // 1. Coils  2. Plates  3. Sheets  (each: one row per piece, aging ↓)
+  y = section("COILS",  M.coilP,  M.coilT,  "Coil No",     "coils",  "No coil stock.");  y += 18;
+  y = section("PLATES", M.plateP, M.plateT, "Source coil", "pieces", "No plate stock."); y += 18;
+  y = section("SHEETS", M.sheetP, M.sheetT, "Source coil", "pieces", "No sheet stock.");
   const H = y+28;
   txt(L, H-10, "Computer-generated report - may contain mistakes.  Bharat Steel (Chennai) Pvt. Ltd. · info@bharatsteels.in  ·  As on "+M.asof, {size:9,fill:"#999"});
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#ffffff"/>${els.join("")}</svg>`;
