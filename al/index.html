@@ -64,13 +64,13 @@
   /* ---- per-coil tracker table ---- */
   .trktbl{border-collapse:collapse;width:100%;min-width:1150px;table-layout:fixed;font-size:12.5px}
   .trktbl td.scrapcell{color:#9a6b00;font-style:italic;background:#fdf6e9}
-  .trktbl th,.trktbl td{padding:6px 10px;white-space:nowrap;border-bottom:1px solid var(--line,#eef1f5);text-align:left;vertical-align:top}
+  .trktbl th,.trktbl td{padding:6px 10px;white-space:nowrap;border-bottom:1px solid var(--line,#eef1f5);text-align:left;vertical-align:top;overflow:hidden;text-overflow:ellipsis}
   .trktbl th.num,.trktbl td.num{text-align:right}
   .trktbl thead th{background:#f4f7fb;color:var(--ink);font-weight:700;border-bottom:1px solid #d7dde6}
   .trktbl thead tr.grp th{background:#e8eef7;color:var(--accent,#1e63c7);text-transform:uppercase;letter-spacing:.03em;font-size:10.5px;text-align:center}
   .trktbl .bsep{border-left:2px solid #cfd8e4}
   .trktbl td.coil{font-family:var(--mono);font-weight:700;background:#f7f9fc}
-  .trktbl td:first-child{overflow:visible;text-overflow:clip}
+  .trktbl td:first-child{overflow:hidden;text-overflow:ellipsis}
   .trktbl td.scrap{color:#9a6b00;font-style:italic;background:#fdf6e9}
   .inchk{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;cursor:pointer}
   .inchk input{cursor:pointer}
@@ -304,9 +304,13 @@ function drawStmt(){
     const coil=g.find(r=>r.Cat==='coil');
     const prod=g.filter(r=>r.Cat!=='coil').sort((a,b)=>String(a.Date).localeCompare(String(b.Date)));
     const sales=(SALES_BY.get(k)||[]).slice().sort((a,b)=>String(a.Date).localeCompare(String(b.Date)));
-    const recvDate=coil?coil.Date:(prod[0]?prod[0].Date:'');
+    const recvDate=coil?coil.Date:(prod[0]?prod[0].Date:'');   // used for aging
+    const hasCoil=!!coil;
+    const grpoDate=coil?coil.Date:'';                          // GRPO = received coil only
+    const coilItemCode=coil?coil.ItemCode:'';
+    const grpoCoilNo=coil?coil.CoilNo:'';
     const coilQty=coil?coil.Qty:0;
-    const coilItem=coil?coil.ItemName:(prod[0]?('cut from '+prod[0].CoilNo):'');
+    const coilItem=coil?coil.ItemName:'';                      // no "cut from" fallback
     const grade=coil?coil.Grade:(prod[0]?prod[0].Grade:'');
     const producedTot=prod.reduce((s,r)=>s+r.Qty,0);
     const soldTot=sales.reduce((s,r)=>s+r.Qty,0);
@@ -329,7 +333,7 @@ function drawStmt(){
     else if(producedTot>e && soldTot<=e) status='In stock (cut)';
     else if(balance>e) status='In stock';
     else status='Closed';
-    recs.push({coilNo:(coil?coil.CoilNo:(g[0].CoilNo||'—')),recvDate,coilItem,grade,coilQty,coilPcs,prod,sales,prodDate,salesDate,producedTot,soldTot,producedPcs,soldPcs,scrap,balance,balPcs,aging,status});
+    recs.push({coilNo:(coil?coil.CoilNo:(g[0].CoilNo||'—')),hasCoil,grpoDate,coilItemCode,grpoCoilNo,recvDate,coilItem,grade,coilQty,coilPcs,prod,sales,prodDate,salesDate,producedTot,soldTot,producedPcs,soldPcs,scrap,balance,balPcs,aging,status});
   });
 
   const inhouse=$('inhouse2') ? $('inhouse2').checked : false;
@@ -354,33 +358,51 @@ function drawStmt(){
     <div class="kpi"><div class="lab">Sold (MT)</div><div class="val">${fMT(sum(list,r=>r.soldTot))}</div></div>
     <div class="kpi"><div class="lab">Balance on-hand (MT)</div><div class="val">${fMT(sum(list,r=>r.balance))}</div></div>`;
 
-  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl trktbl">`
-    +`<colgroup><col style="width:8.5%">`
-    +`<col style="width:7%"><col style="width:12%"><col style="width:7%">`
-    +`<col style="width:6.5%"><col style="width:5%"><col style="width:7%">`
-    +`<col style="width:6%">`
-    +`<col style="width:6.5%"><col style="width:5%"><col style="width:7%">`
-    +`<col style="width:5%"><col style="width:7%">`
-    +`<col style="width:4%"><col style="width:7.5%"></colgroup><thead>`
-    +`<tr class="grp"><th rowspan="2" class="coil">Coil No</th><th colspan="3">GRPO — coil received</th><th colspan="3" class="bsep">Production</th><th rowspan="2" class="num bsep">Scrap (MT)</th><th colspan="3" class="bsep">Sales</th><th colspan="2" class="bsep">Difference (Balance)</th><th rowspan="2" class="num bsep">Aging</th><th rowspan="2" class="bsep">Status</th></tr>`
-    +`<tr><th class="num">Date</th><th>Item</th><th class="num">Qty (MT)</th>`
-    +`<th class="num bsep">Date</th><th class="num">Pcs</th><th class="num">Tons</th>`
-    +`<th class="num bsep">Date</th><th class="num">Pcs</th><th class="num">Tons</th>`
-    +`<th class="num bsep">Pcs</th><th class="num">Tons</th></tr></thead><tbody>`;
-  if(!list.length){ h+=`<tr><td colspan="15"><div class="empty">No coils for this filter.</div></td></tr>`; }
+  const gcol=`<col style="width:94px"><col style="width:120px"><col style="width:150px"><col style="width:112px"><col style="width:66px"><col style="width:42px">`;
+  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl trktbl" style="min-width:2016px;table-layout:fixed">`
+    +`<colgroup>${gcol}${gcol}${gcol}<col style="width:66px"><col style="width:42px"><col style="width:46px"><col style="width:100px"></colgroup><thead>`
+    +`<tr class="grp"><th colspan="6">GRPO — coil received</th><th colspan="6" class="bsep">Production — cut to sheets / plates</th><th colspan="6" class="bsep">Sales</th><th colspan="2" class="bsep">Difference (Balance)</th><th rowspan="2" class="num bsep">Aging</th><th rowspan="2" class="bsep">Status</th></tr>`
+    +`<tr>`
+    +`<th class="num">Date</th><th>Item Code</th><th>Item Name</th><th>Coil No</th><th class="num">Qty</th><th class="num">Pcs</th>`
+    +`<th class="num bsep">Date</th><th>Item Code</th><th>Item Name</th><th>Coil No</th><th class="num">Qty</th><th class="num">Pcs</th>`
+    +`<th class="num bsep">Date</th><th>Item Code</th><th>Item Name</th><th>Coil No</th><th class="num">Qty</th><th class="num">Pcs</th>`
+    +`<th class="num bsep">Qty</th><th class="num">Pcs</th></tr></thead><tbody>`;
+  if(!list.length){ h+=`<tr><td colspan="22"><div class="empty">No coils for this filter.</div></td></tr>`; }
+  const emptyGb=`<td class="bsep"></td><td></td><td></td><td></td><td class="num"></td><td class="num"></td>`;
   list.forEach(rc=>{
-    h+=`<tr class="blockstart">`
-     + `<td class="coil">${esc(rc.coilNo)}</td>`
-     + `<td class="num">${fdmy(rc.recvDate)}</td>`
-     + `<td class="it" title="${esc(rc.coilItem)}">${esc(rc.coilItem)}<div class="muted">${esc(rc.grade)}</div></td>`
-     + `<td class="num"><b>${rc.coilQty?fMT(rc.coilQty):'—'}</b></td>`
-     + `<td class="num bsep">${fdmy(rc.prodDate)}</td><td class="num">${rc.producedPcs||''}</td><td class="num">${rc.producedTot?fMT(rc.producedTot):''}</td>`
-     + `<td class="num bsep scrapcell">${rc.scrap>0.0005?fMT(rc.scrap):''}</td>`
-     + `<td class="num bsep">${fdmy(rc.salesDate)}</td><td class="num">${rc.soldPcs||''}</td><td class="num">${rc.soldTot?fMT(rc.soldTot):''}</td>`
-     + `<td class="num bsep bal${rc.balPcs>0?'':' zero'}"><b>${rc.balPcs||''}</b></td><td class="num bal${rc.balance>0.0005?'':' zero'}"><b>${fMT(rc.balance)}</b></td>`
-     + `<td class="num">${rc.aging>=0?rc.aging:''}</td>`
-     + `<td class="bsep"><span class="bdg bdg-${trkBadge(rc.status)}">${esc(rc.status)}</span></td>`
-     + `</tr>`;
+    const rows=Math.max(1, rc.prod.length, rc.sales.length);
+    for(let i=0;i<rows;i++){
+      h+=`<tr class="${i===0?'blockstart':''}">`;
+      // GRPO — received coil only (rowspan the block; blank for cut stock)
+      if(i===0){
+        if(rc.hasCoil){
+          h+=`<td class="num" rowspan="${rows}">${fdmy(rc.grpoDate)}</td>`
+           + `<td class="muted" rowspan="${rows}" title="${esc(rc.coilItemCode)}">${esc(rc.coilItemCode)}</td>`
+           + `<td class="it" rowspan="${rows}" title="${esc(rc.coilItem)}">${esc(rc.coilItem)}<div class="muted">${esc(rc.grade)}</div></td>`
+           + `<td rowspan="${rows}" title="${esc(rc.grpoCoilNo)}"><b>${esc(rc.grpoCoilNo)}</b></td>`
+           + `<td class="num" rowspan="${rows}"><b>${fMT(rc.coilQty)}</b></td>`
+           + `<td class="num" rowspan="${rows}">${rc.coilPcs||''}</td>`;
+        } else {
+          h+=`<td rowspan="${rows}"></td><td rowspan="${rows}"></td><td rowspan="${rows}"></td><td rowspan="${rows}"></td><td class="num" rowspan="${rows}"></td><td class="num" rowspan="${rows}"></td>`;
+        }
+      }
+      // Production line i
+      const p=rc.prod[i];
+      h+= p ? `<td class="num bsep">${fdmy(p.Date)}</td><td class="muted" title="${esc(p.ItemCode)}">${esc(p.ItemCode)}</td><td class="it" title="${esc(p.ItemName)}">${esc(p.ItemName)}</td><td title="${esc(p.CoilNo||'')}">${esc(p.CoilNo||'')}</td><td class="num">${fMT(p.Qty)}</td><td class="num">${pcsOf(p.ItemName,p.Qty)||''}</td>`
+            : emptyGb;
+      // Sales line i
+      const s=rc.sales[i];
+      h+= s ? `<td class="num bsep">${fdmy(s.Date)}</td><td class="muted" title="${esc(s.ItemCode)}">${esc(s.ItemCode)}</td><td class="it" title="${esc(s.ItemName)}">${esc(s.ItemName)}</td><td title="${esc(s.CoilNo||'')}">${esc(s.CoilNo||'')}</td><td class="num">${fMT(s.Qty)}</td><td class="num">${pcsOf(s.ItemName,s.Qty)||''}</td>`
+            : emptyGb;
+      // Difference (Balance) + Aging + Status — once per coil
+      if(i===0){
+        h+=`<td class="num bsep bal${rc.balance>0.0005?'':' zero'}" rowspan="${rows}"><b>${fMT(rc.balance)}</b></td>`
+         + `<td class="num bal${rc.balPcs>0?'':' zero'}" rowspan="${rows}"><b>${rc.balPcs||''}</b></td>`
+         + `<td class="num" rowspan="${rows}">${rc.aging>=0?rc.aging:''}</td>`
+         + `<td class="bsep" rowspan="${rows}"><span class="bdg bdg-${trkBadge(rc.status)}">${esc(rc.status)}</span></td>`;
+      }
+      h+=`</tr>`;
+    }
   });
   h+=`</tbody></table></div></div>`;
   $('stmtBody').innerHTML=h;
