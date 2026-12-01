@@ -7,7 +7,7 @@
 
   // ---- client-side auth gate (opt-in: the server returns gate:true only when AUTH_SECRET is set) ----
   // Fail-open: on any network/parse error the page is shown, so auth can never hard-break the portal.
-  const GATED_MODS=['stock','wheels','dispatch','nmdc','fleet'];
+  const GATED_MODS=['stock','wheels','dispatch','nmdc','fleet','al'];
   (function authGate(){
     const G=id=>document.getElementById(id);
     try{ document.documentElement.style.visibility='hidden'; }catch(e){}

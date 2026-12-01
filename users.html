@@ -48,7 +48,8 @@
   function resetForm(){ $('uid').value=''; $('email').value=''; $('password').value=''; $('isAdmin').checked=false;
     document.querySelectorAll('#mods input').forEach(c=>c.checked=false); onAdmin();
     $('formTitle').textContent='Add user'; $('pwLabel').textContent='Password'; }
-  function drawMods(sel){ $('mods').innerHTML=ALLMODS.map(m=>`<label><input type="checkbox" value="${m}" ${sel&&sel.includes(m)?'checked':''}/> ${m}</label>`).join(''); }
+  const MODLABEL={al:'ashok leyland'};
+  function drawMods(sel){ $('mods').innerHTML=ALLMODS.map(m=>`<label><input type="checkbox" value="${m}" ${sel&&sel.includes(m)?'checked':''}/> ${MODLABEL[m]||m}</label>`).join(''); }
   async function load(){
     try{
       const r=await fetch('/api/auth?action=users_list',{credentials:'same-origin'});
@@ -59,7 +60,7 @@
       $('uBody').innerHTML=rows.map(u=>`<tr class="urow">
         <td><b>${esc(u.email)}</b></td>
         <td>${u.is_admin?'<span class="badge adm">Admin</span>':'<span class="badge">User</span>'}</td>
-        <td>${u.is_admin?'all':((u.modules||[]).map(esc).join(', ')||'<span class="muted">none</span>')}</td>
+        <td>${u.is_admin?'all':((u.modules||[]).map(m=>esc(MODLABEL[m]||m)).join(', ')||'<span class="muted">none</span>')}</td>
         <td class="muted">${u.created_at?new Date(u.created_at).toLocaleDateString('en-IN'):''}</td>
         <td style="text-align:right;white-space:nowrap"><span class="act" onclick='edit(${JSON.stringify(u).replace(/'/g,"&#39;")})'>Edit</span><span class="act del" onclick="del(${u.id},'${esc(u.email)}')">Delete</span></td>
       </tr>`).join('') || '<tr><td colspan="5" class="empty">No users yet.</td></tr>';

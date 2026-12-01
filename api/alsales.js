@@ -73,6 +73,7 @@ export default async function handler(req, res) {
       const u = await currentUser(req);
       const cron = process.env.CRON_SECRET && (req.headers.authorization || "") === "Bearer " + process.env.CRON_SECRET;
       if (!u && !cron) return json(res, 401, { error: "login required" });
+      if (u && !u.admin && !(u.modules || []).includes("al")) return json(res, 403, { error: "no access to Ashok Leyland — ask an admin to tick it under Users" });
       who = (u && (u.email || u.e)) || "cron";
     }
     await ensureAlMis(db);
