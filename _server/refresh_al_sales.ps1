@@ -9,7 +9,7 @@
       powershell -ExecutionPolicy Bypass -File C:\scripts\refresh_al_sales.ps1
   Uses C:\scripts\config.ini: server/database/username/password (SAP) + base + cron_secret (portal),
   the same keys fleet_refresh.ps1 uses.
-  build 2026-12-01a (marker: ALSALES-PS-1201A)
+  build 2026-12-01b - batch lookup in one pass (marker: ALSALES-PS-1201B)
 #>
 $ErrorActionPreference = "Stop"
 $Cfg  = "C:\scripts\config.ini"
@@ -25,7 +25,9 @@ $base = if($ini.base){$ini.base}else{"https://mis.bharatsteels.in"}
 if(-not $ini.cron_secret){ Log "ERROR: config.ini has no cron_secret= line (same value as Vercel CRON_SECRET)"; exit 1 }
 $connStr="Server=$($ini.server);Database=$($ini.database);User Id=$dbUser;Password=$($ini.password);TrustServerCertificate=True;Connect Timeout=30"
 
-$sql = @"
+Log "Start: reading AL invoices from SAP..."
+$where = "h.CardCode = '$Card' AND h.CANCELED = 'N' AND h.DocDate >= '$From'"
+$sqlLines = @"
 SELECT h.DocEntry AS entry, l.LineNum AS line, h.DocNum AS inv_no,
        CONVERT(char(10), h.DocDate, 120) AS inv_date,
        ISNULL(NULLIF(LTRIM(RTRIM(h.NumAtCard)),''), l.BaseAtCard) AS po_no,
@@ -33,37 +35,51 @@ SELECT h.DocEntry AS entry, l.LineNum AS line, h.DocNum AS inv_no,
        h.U_Vechno AS vehicle,
        l.ItemCode AS item_code, l.Dscription AS [desc], l.Quantity AS qty,
        l.U_VSPLGRD AS grade,
-       CAST(l.FreeTxt AS nvarchar(400)) AS freetxt,
-       STUFF((SELECT DISTINCT ',' + LTRIM(RTRIM(b.U_CoilNo))
-              FROM IBT1 i JOIN OBTN b ON b.ItemCode = i.ItemCode AND b.DistNumber = i.BatchNum
-              WHERE i.BaseType = 13 AND i.BaseEntry = h.DocEntry AND i.BaseLinNum = l.LineNum
-                AND ISNULL(b.U_CoilNo,'') <> ''
-              FOR XML PATH('')), 1, 1, '') AS heat,
-       (SELECT TOP 1 b.U_VendName
-              FROM IBT1 i JOIN OBTN b ON b.ItemCode = i.ItemCode AND b.DistNumber = i.BatchNum
-              WHERE i.BaseType = 13 AND i.BaseEntry = h.DocEntry AND i.BaseLinNum = l.LineNum
-                AND ISNULL(b.U_VendName,'') <> '') AS make
+       CAST(l.FreeTxt AS nvarchar(400)) AS freetxt
 FROM OINV h
 JOIN INV1 l ON l.DocEntry = h.DocEntry
-WHERE h.CardCode = '$Card' AND h.CANCELED = 'N' AND h.DocDate >= '$From'
+WHERE $where
 ORDER BY h.DocDate, h.DocNum, l.LineNum
 "@
-
-try{
+# batches of those invoices in ONE pass (a per-line lookup on IBT1 is far too slow)
+$sqlBatch = @"
+SELECT i.BaseEntry AS entry, i.BaseLinNum AS line, b.U_CoilNo AS coil, b.U_VendName AS vend
+FROM OINV h
+JOIN IBT1 i ON i.BaseType = 13 AND i.BaseEntry = h.DocEntry
+JOIN OBTN b ON b.ItemCode = i.ItemCode AND b.DistNumber = i.BatchNum
+WHERE $where
+"@
+function Q($q){
   $conn=New-Object System.Data.SqlClient.SqlConnection $connStr; $conn.Open()
-  $cmd=$conn.CreateCommand(); $cmd.CommandText=$sql; $cmd.CommandTimeout=180
+  $cmd=$conn.CreateCommand(); $cmd.CommandText=$q; $cmd.CommandTimeout=300
   $da=New-Object System.Data.SqlClient.SqlDataAdapter $cmd
-  $dt=New-Object System.Data.DataTable; [void]$da.Fill($dt); $conn.Close()
-}catch{ Log ("ERROR SAP query: " + $_.Exception.Message); exit 1 }
+  $t=New-Object System.Data.DataTable; [void]$da.Fill($t); $conn.Close(); return ,$t
+}
+try{ $dt = Q $sqlLines; Log ("SAP: " + $dt.Rows.Count + " invoice line(s)") }catch{ Log ("ERROR SAP invoice query: " + $_.Exception.Message); exit 1 }
+$heat=@{}; $make=@{}
+try{
+  $bt = Q $sqlBatch
+  foreach($b in $bt.Rows){
+    $k = "" + $b["entry"] + "-" + $b["line"]
+    $c = if($b["coil"] -is [DBNull]){""}else{("" + $b["coil"]).Trim()}
+    $v = if($b["vend"] -is [DBNull]){""}else{("" + $b["vend"]).Trim()}
+    if($c){ if(-not $heat[$k]){ $heat[$k]=New-Object System.Collections.ArrayList }; if(-not $heat[$k].Contains($c)){ [void]$heat[$k].Add($c) } }
+    if($v -and -not $make[$k]){ $make[$k]=$v }
+  }
+  Log ("SAP: " + $bt.Rows.Count + " batch row(s)")
+}catch{ Log ("WARN batch query failed (heat no/make left blank): " + $_.Exception.Message) }
 
 # materialise rows (a DataTable does not pipe as rows in PowerShell 5.1)
 $lines = New-Object System.Collections.ArrayList
 foreach($r in $dt.Rows){
   $o=[ordered]@{}
   foreach($c in $dt.Columns){ $v=$r[$c.ColumnName]; if($v -is [DBNull]){$v=$null}; $o[$c.ColumnName]=$v }
+  $k = "" + $o.entry + "-" + $o.line
+  $o["heat"] = if($heat[$k]){ ($heat[$k] -join ",") }else{ "" }
+  $o["make"] = if($make[$k]){ $make[$k] }else{ "" }
   [void]$lines.Add([pscustomobject]$o)
 }
-Log ("SAP: " + $lines.Count + " AL invoice line(s) since " + $From)
+Log ("Sending " + $lines.Count + " AL invoice line(s) since " + $From + " to the portal...")
 if(-not $lines.Count){ Log "Nothing to send."; exit 0 }
 
 $payload = @{ from = $From; lines = $lines }
