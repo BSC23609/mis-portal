@@ -56,10 +56,10 @@
     </div>
   </div>
 
-  <!-- ===================== AL SALES DASHBOARD (3 graphs) — test send ===================== -->
+  <!-- ===================== AL SALES DASHBOARD — test send ===================== -->
   <div class="card">
-    <h3 style="margin:0 0 6px">AL Sales Dashboard report — 3 graphs (Trend · Daily Cumulative Sales · Fiscal Year)</h3>
-    <div class="hint" style="margin-bottom:10px">Goes daily at <b>10:20 AM</b> (with the Ashok Leyland stock report) to everyone ticked in the <b>AL Sales Dashboard</b> column above. Test it to any address or number below — nothing is sent to the recipient list. <a href="../al-mis.png" target="_blank">Preview the image</a></div>
+    <h3 style="margin:0 0 6px">AL Sales Dashboard report — Trend and Daily Cumulative Sales graphs</h3>
+    <div class="hint" style="margin-bottom:10px">Goes daily at <b>10:00 AM</b> (with the other morning reports) to everyone ticked in the <b>AL Sales Dashboard</b> column above. Test it to any address or number below — nothing is sent to the recipient list. <a href="../al-mis.png" target="_blank">Preview the image</a></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
       <div class="fld"><label>Test email to (any address)</label><input type="text" id="almisMailTo" placeholder="you@bharatsteels.in"/>
         <button class="pbtn" style="margin-top:8px;background:var(--blue);border-color:var(--blue)" id="almisMailBtn" onclick="sendAlmisMail()">Send test email</button>
@@ -401,7 +401,7 @@ async function sendPlanWaTest(){
   finally{ b.disabled=false; b.textContent='Send test WhatsApp'; }
 }
 async function sendNow(rep, btn){
-  const names={jw:'Job Work Stock',ds:'Daily Stock',dp:'Daily Production',pp:'Production Plan',al:'Ashok Leyland',almis:'AL Sales Dashboard (3 graphs)'};
+  const names={jw:'Job Work Stock',ds:'Daily Stock',dp:'Daily Production',pp:'Production Plan',al:'Ashok Leyland',almis:'AL Sales Dashboard'};
   if(!confirm('Send the '+names[rep]+' report NOW on email + WhatsApp (updated with current date & time) to everyone configured for it?')) return;
   const old=btn.textContent; btn.disabled=true; btn.textContent='Sending…';
   try{

@@ -259,8 +259,16 @@ function linePanel(ox, oy, W, H, title, labels, series, opt = {}) {
 export function chartsSvg(M, opt = {}) {
   const W = 1100, P = 1100 - 40, H1 = 430, H2 = 400, H3 = 360;
   const el = [];
+  const report = !!opt.report;     // the emailed / WhatsApp image: Trend + Daily Cumulative only
   let y = 0;
-  if (opt.header !== false) {
+  if (report) {
+    // same look as the other daily report images (AL stock, Wheels India): blue title band + yellow "As on" chip
+    el.push(`<rect x="0" y="0" width="${W}" height="40" fill="#2f9fe0"/>`);
+    el.push(`<text x="${W / 2}" y="27" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">ASHOK LEYLAND — SALES DASHBOARD</text>`);
+    el.push(`<rect x="20" y="54" width="230" height="28" fill="#ffe08a"/><text x="135" y="73" text-anchor="middle" font-size="14.5" font-weight="700" fill="#5a4500">As on ${ESC(ddmmm(M.today))}</text>`);
+    el.push(`<text x="${W - 20}" y="73" text-anchor="end" font-size="14.5" font-weight="700" fill="#0e2a47">Month to date ${fmtN(M.head.mtd)} MT  ·  FY ${ESC(M.fy)} ${fmtN(M.head.fytd)} MT  ·  Open PO ${fmtN(M.head.open_balance)} MT</text>`);
+    y = 96;
+  } else if (opt.header !== false) {
     el.push(`<rect x="0" y="0" width="${W}" height="64" fill="#0e2a47"/>`);
     el.push(`<text x="20" y="28" font-size="20" font-weight="700" fill="#fff">Ashok Leyland — Sales Dashboard</text>`);
     el.push(`<text x="20" y="50" font-size="12.5" fill="#c9d6e3">Bharat Steel (Chennai) Pvt. Ltd. · as on ${ESC(ddmmm(M.today))} · MTD ${fmtN(M.head.mtd)} MT · FY ${ESC(M.fy)} ${fmtN(M.head.fytd)} MT · Open PO balance ${fmtN(M.head.open_balance)} MT</text>`);
@@ -281,12 +289,14 @@ export function chartsSvg(M, opt = {}) {
     M.cumMonths.map((m, i) => ({ name: m.label, color: cols[i], marker: i === 2 ? "circle" : "none", labels: i === 2, lastLabel: true, vals: m.pts })),
     { labelAll: true, maxLabels: 31, lblSize: 9.5 }));
   y += H2 + 16;
+  if (!report) {
   // 3. FISCAL YEAR (cumulative)
   el.push(linePanel(20, y, P, H3, "FISCAL YEAR", FY_MONTHS, [
     { name: "FY " + M.fy + " Cumulative (MT)", color: "#2e75b6", marker: "circle", vals: M.fyChart.map(p => p.cum) }
   ], { labelAll: true, lblSize: 11 }));
   y += H3 + 12;
-  el.push(`<text x="20" y="${y + 8}" font-size="10.5" fill="#999">System generated from the AL Sales MIS (mis.bharatsteels.in) — may contain mistakes.</text>`);
+  }
+  el.push(`<text x="20" y="${y + 8}" font-size="10.5" fill="#999">${report ? "Computer-generated report - may contain mistakes.  Bharat Steel (Chennai) Pvt. Ltd. · info@bharatsteels.in" : "System generated from the AL Sales MIS (mis.bharatsteels.in) — may contain mistakes."}</text>`);
   const H = y + 20;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="DejaVu Sans, Arial, sans-serif"><rect width="${W}" height="${H}" fill="#f5f7f9"/>${el.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="DejaVu Sans, Arial, sans-serif"><rect width="${W}" height="${H}" fill="${report ? "#ffffff" : "#f5f7f9"}"/>${el.join("")}</svg>`;
 }

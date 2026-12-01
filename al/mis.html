@@ -21,6 +21,11 @@
   td.nw{white-space:nowrap}
   td.wrap{white-space:normal;min-width:180px;max-width:340px}
   .st{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:10px}
+  table.reg th.src-entry{background:#FAC090;color:#1a1a1a}table.reg th.src-auto{background:#c6e9d4;color:#0f3d24}
+  .autotag{font-size:9.5px;font-weight:700;background:#1a7f4b;color:#fff;border-radius:3px;padding:0 4px;margin-left:3px;vertical-align:1px}
+  table.reg tr.g-blue td{background:#DBEEF4}table.reg tr.g-dblue td{background:#558ED5;color:#000}table.reg tr.g-yel td{background:#FFFF00}
+  table.reg tr.g-dblue td .muted{color:#0b1d33}table.reg td.c-auto{font-style:italic}
+  .srclegend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:#34495e;margin:0 0 8px}.srclegend .sw{display:inline-block;width:14px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px}.srclegend .sep{font-weight:700;margin-left:6px}
   .st.open{background:#e7f0fb;color:#0e4d7d}.st.done{background:#e7f6ee;color:#1a7f4b}.st.sc{background:#f1f1f1;color:#666}
   .st.red{background:#fdecea;color:#b3261e}.st.amb{background:#fff4dd;color:#9a5b00}
   td.auto{color:#8a96a3;font-style:italic}
@@ -101,7 +106,8 @@ const REG = {
     {k:'short_close',l:'Short close',t:'bool'},{k:'stock',l:'Stock',t:'num',sum:1},{k:'ctl_plan',l:'CTL Plan',t:'num',sum:1},{k:'in_transit',l:'In Transit',t:'num',sum:1},
     {k:'a0_30',l:'0-30 Days',t:'num',sum:1},{k:'a31_60',l:'31-60 Days',t:'num',sum:1},{k:'a60',l:'>60 Days',t:'num',sum:1},
     {k:'bal_less_stock',l:'Bal − Stock',calc:1,t:'num'},{k:'price',l:'Price (₹/MT)',t:'num'},{k:'value',l:'Open Value (₹)',calc:1,t:'num',sum:1},{k:'remarks',l:'Remarks',wrap:1}],
-    data:()=> S.model.po||[], filters:['status','grade'], rowCls:r=>({IS2062:'',YS550:'',BSK46:''}[r.grade]||'') },
+    data:()=> S.model.po||[], filters:['status','grade'], markSrc:1,
+    rowCls:r=>{ const g=String(r.grade||'').toUpperCase().replace(/[\s-]/g,''); return /^(IS2062|YS240)/.test(g)?'g-blue':/^YS350/.test(g)?'g-dblue':/^BSK46/.test(g)?'g-yel':''; } },
   complaints:{ title:'Complaint Register', sheet:'complaints', cols:[
     {k:'sno',l:'S.No.',t:'num',w:50},{k:'date',l:'Complaint Date',t:'date'},{k:'vendor',l:'Vendor Name',t:'sel',o:vendorOpts,wrap:1},{k:'inv_no',l:'Invoice No.'},
     {k:'inv_date',l:'Invoice Dt.',t:'date'},{k:'description',l:'Complaint Description',wrap:1},{k:'solution',l:'Solution Given',wrap:1},{k:'response',l:'Vendor Response',wrap:1},
@@ -146,12 +152,13 @@ function regView(key, opt={}){
   if(q.s){ const s=q.s.toLowerCase(); rows=rows.filter(r=>cfg.cols.some(c=>String(r[c.k]??'').toLowerCase().includes(s))); }
   const tot={}; for(const c of cfg.cols) if(c.sum) tot[c.k]=rows.reduce((a,r)=>a+(r.cancelled?0:(+r[c.k]||0)),0);
   const lim=q.all?rows.length:Math.min(rows.length,300);
-  const head=cfg.cols.map(c=>`<th class="${c.t==='num'?'num':''}"${c.title?' title="'+esc(c.title)+'"':''}>${esc(c.l)}</th>`).join('')+'<th></th>';
+  const head=cfg.cols.map(c=>`<th class="${c.t==='num'?'num':''}${cfg.markSrc?(c.calc?' src-auto':' src-entry'):''}" title="${cfg.markSrc?(c.calc?'Auto — calculated by the app':'User entry')+(c.title?' · ':''):''}${esc(c.title||'')}">${esc(c.l)}${cfg.markSrc&&c.calc?' <span class="autotag">auto</span>':''}</th>`).join('')+'<th></th>';
   const addRow = EDIT && EDIT.key===key && EDIT.id==='new' ? `<tr class="edit">${cfg.cols.map(c=>'<td>'+inputHtml(c,EDIT.seed||{})+'</td>').join('')}<td class="act"><button class="btn sm pri" onclick="saveEdit()">Save</button> <button class="btn sm" onclick="cancelEdit()">Cancel</button></td></tr>` : '';
   const body=rows.slice(0,lim).map(r=>{
     const rid=r.id;
     if(EDIT && EDIT.key===key && EDIT.id===rid) return `<tr class="edit">${cfg.cols.map(c=>'<td>'+inputHtml(c,r)+'</td>').join('')}<td class="act"><button class="btn sm pri" onclick="saveEdit()">Save</button> <button class="btn sm" onclick="cancelEdit()">Cancel</button></td></tr>`;
-    return `<tr${r.cancelled?' style="text-decoration:line-through;color:#9aa5b1"':''}>${cfg.cols.map(c=>`<td class="${c.t==='num'?'num':''}${c.wrap?' wrap':''}${c.t==='date'?' nw':''}">${cellHtml(c,r)}</td>`).join('')}<td class="act">${rid?`<button class="btn sm" onclick="startEdit('${key}',${rid})">Edit</button> <button class="btn sm red" onclick="delRow('${key}',${rid})">✕</button>`:''}</td></tr>`;
+    const rc=cfg.rowCls?cfg.rowCls(r):'';
+    return `<tr${rc?' class="'+rc+'"':''}${r.cancelled?' style="text-decoration:line-through;color:#9aa5b1"':''}>${cfg.cols.map(c=>`<td class="${c.t==='num'?'num':''}${c.wrap?' wrap':''}${c.t==='date'?' nw':''}${cfg.markSrc&&c.calc?' c-auto':''}">${cellHtml(c,r)}</td>`).join('')}<td class="act">${rid?`<button class="btn sm" onclick="startEdit('${key}',${rid})">Edit</button> <button class="btn sm red" onclick="delRow('${key}',${rid})">✕</button>`:''}</td></tr>`;
   }).join('');
   const totRow = Object.keys(tot).length ? `<tr class="tot">${cfg.cols.map((c,i)=>`<td class="${c.t==='num'?'num':''}">${i===0?'Total ('+rows.length+')':(c.sum?f2(tot[c.k]):'')}</td>`).join('')}<td></td></tr>` : '';
   const fhtml = fl.map(k=>{ const vals=k==='status'&&key==='po'?['Open','Completed','Short closed']:valsOf(k); return `<label>${esc(k)} <select onchange="Q['${key}']['${k}']=this.value;render()"><option value="">All</option>${vals.map(v=>`<option${q[k]===v?' selected':''}>${esc(v)}</option>`).join('')}</select></label>`; }).join('');
@@ -159,6 +166,7 @@ function regView(key, opt={}){
       <button class="btn" onclick="exportReg('${key}')">⬇ Excel</button>
       <button class="btn pri" onclick="startEdit('${key}','new')">＋ Add</button></div>
     ${opt.note?'<div class="note">'+opt.note+'</div>':''}
+    ${cfg.markSrc?`<div class="srclegend"><span><i class="sw" style="background:#FAC090"></i>User entry column</span><span><i class="sw" style="background:#c6e9d4"></i>Auto column (<b>auto</b>) — Billed from Dispatch Details, Balance, Bal − Stock, Open Value</span><span class="sep">Rows by grade:</span><span><i class="sw" style="background:#DBEEF4"></i>IS2062 / YS240</span><span><i class="sw" style="background:#fff;border:1px solid #ccc"></i>YS550</span><span><i class="sw" style="background:#558ED5"></i>YS350</span><span><i class="sw" style="background:#FFFF00"></i>BSK46</span></div>`:''}
     <div class="filters"><input type="search" placeholder="Search…" value="${esc(q.s||'')}" oninput="Q['${key}'].s=this.value;clearTimeout(window._st);window._st=setTimeout(render,250)"/>${fhtml}
       ${key==='po'?`<label><input type="checkbox"${q.openOnly!==false?' checked':''} onchange="Q.po.openOnly=this.checked;render()"/> Only lines with balance</label>`:''}
       <span class="fcount">${rows.length} row(s)${rows.length>lim?` · showing ${lim} · <a class="clr" onclick="Q['${key}'].all=1;render()">show all</a>`:''}</span></div>

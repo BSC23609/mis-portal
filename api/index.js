@@ -1017,14 +1017,14 @@ async function buildAlMisPng(){
   let Resvg; try{ Resvg=(await import("@resvg/resvg-js")).Resvg; }catch(e){ throw new Error("resvg-js not available on server: "+e.message); }
   const ff=prodFontFiles();
   const M=almisModel(await almisLoad(sql));
-  const r=new Resvg(almisSvg(M), { fitTo:{ mode:"zoom", value:1.6 }, font:{ fontFiles:ff, loadSystemFonts: ff.length===0, defaultFontFamily:"DejaVu Sans" }, background:"#ffffff" });
+  const r=new Resvg(almisSvg(M,{report:true}), { fitTo:{ mode:"zoom", value:2 }, font:{ fontFiles:ff, loadSystemFonts: ff.length===0, defaultFontFamily:"DejaVu Sans" }, background:"#ffffff" });
   return Buffer.from(r.render().asPng());
 }
 function almisTemplates(){ const a=process.env.ALMIS_WA_TEMPLATE, b=process.env.AL_WA_TEMPLATE; return [a,b].filter((x,i,arr)=>x && arr.indexOf(x)===i); }
 async function almisMail(to, label){
   const stamp=new Date().toISOString().slice(0,10).replace(/-/g,"");
   const png=(await buildAlMisPng()).toString("base64");
-  const html=`<p>Dear Team,</p><p>Ashok Leyland sales dashboard${label?(" as on <b>"+label+"</b>"):""} — Trend, Daily Cumulative Sales and Fiscal Year graphs:</p><img src="cid:almisimg" style="max-width:100%;border:1px solid #d0d7dd"/><p>Bharat Steel (Chennai) Pvt. Ltd.</p>`;
+  const html=`<p>Dear Team,</p><p>Ashok Leyland sales dashboard${label?(" as on <b>"+label+"</b>"):""} — Trend and Daily Cumulative Sales graphs:</p><img src="cid:almisimg" style="max-width:100%;border:1px solid #d0d7dd"/><p>Bharat Steel (Chennai) Pvt. Ltd.</p>`;
   await sendWheelsMail(to, [], html, "BSC — Ashok Leyland Sales Dashboard — "+(label||new Date().toLocaleDateString("en-IN")), { name:"BSC_AshokLeyland_Dashboard_"+stamp+".png", b64:png, contentType:"image/png", cid:"almisimg" });
 }
 // send the image template to one number, trying ALMIS_WA_TEMPLATE first then AL_WA_TEMPLATE
@@ -1055,7 +1055,7 @@ async function almisSendEmail(req){
   const recips=await wheelsRecipients(); const to=recipientEmails(recips,'almis_email');
   if(!to.length){ await logSend({report:'al_mis',channel:'email',status:'skipped',detail:'no recipients ticked for AL Sales Dashboard email'}); return {skipped:'no email recipients'}; }
   try{ await almisMail(to, waToday());
-    await logSend({report:'al_mis',channel:'email',status:'ok',total:to.length,ok:to.length,fail:0,detail:'Daily: '+to.length+' recipient(s): '+to.join(', ')}); return { ok:true, sent_to:to }; }
+    await logSend({report:'al_mis',channel:'email',status:'ok',total:to.length,ok:to.length,fail:0,detail:'Morning 10:00am: '+to.length+' recipient(s): '+to.join(', ')}); return { ok:true, sent_to:to }; }
   catch(e){ await logSend({report:'al_mis',channel:'email',status:'fail',total:to.length,ok:0,fail:to.length,detail:String(e.message||e)}); return {error:String(e.message||e)}; }
 }
 async function almisSendWa(req){
@@ -1229,6 +1229,10 @@ async function handlerWheels(req, res){
       out.jw_whatsapp = await amJwWa(req).catch(e=>({error:String(e.message||e)}));
       out.ds_email    = await amDsEmail(req).catch(e=>({error:String(e.message||e)}));
       out.ds_whatsapp = await amDsWa(req).catch(e=>({error:String(e.message||e)}));
+      // AL Sales Dashboard (Trend + Daily Cumulative Sales graphs) — 10:00 AM with the other morning reports
+      out.almis_snapshot = await almisSnapshot();
+      out.almis_email    = await almisSendEmail(req).catch(e=>({error:String(e.message||e)}));
+      out.almis_whatsapp = await almisSendWa(req).catch(e=>({error:String(e.message||e)}));
       return json(res, 200, { ok: true, ...out });
     }
     // Ashok Leyland daily stock AUTO-SEND at 10:20 IST — email (inline image) + WhatsApp (image template),
@@ -1248,9 +1252,6 @@ async function handlerWheels(req, res){
       const out = { date: todayIso, forced: force };
       out.al_email    = await alSendEmail(req).catch(e=>({error:String(e.message||e)}));
       out.al_whatsapp = await alSendWa(req).catch(e=>({error:String(e.message||e)}));
-      out.almis_snapshot = await almisSnapshot();
-      out.almis_email    = await almisSendEmail(req).catch(e=>({error:String(e.message||e)}));
-      out.almis_whatsapp = await almisSendWa(req).catch(e=>({error:String(e.message||e)}));
       return json(res, 200, { ok: true, ...out });
     }
     // Updated Production Plan — re-send when today's cutting program changes after the morning send.
