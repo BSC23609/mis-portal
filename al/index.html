@@ -271,6 +271,8 @@ async function loadStmt(){
     if(r2.ok) stxt=await r2.text();
   }catch(e){}
   SALES = stxt ? parseCSV(stxt).map(r=>({...r, Qty:num(r.Qty)})) : [];
+  // defensive de-dup: a batch held in two warehouses could repeat a sale line
+  { const seen=new Set(); SALES=SALES.filter(r=>{const k=[r.DocNum,r.BatchNum,r.ItemCode,r.Qty,r.Date].join('|'); if(seen.has(k))return false; seen.add(k); return true;}); }
   SALES_BY=new Map();
   SALES.forEach(r=>{ const k=stKey(r.CoilNo); if(!SALES_BY.has(k)) SALES_BY.set(k,[]); SALES_BY.get(k).push(r); });
   $('st2').innerHTML='<option value="">All status</option>'+['Coil in stock','In stock (cut)','Partly sold','Sold out','In stock','Closed'].map(s=>`<option>${esc(s)}</option>`).join('');
