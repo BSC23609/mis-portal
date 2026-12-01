@@ -85,7 +85,7 @@
 </style>
 </head><body>
 <div class="pw">
-  <div class="subtabs">
+  <div class="subtabs" style="display:none">
     <button id="tabStock" class="subtab active" onclick="switchView('stock')">Live Stock</button>
     <button id="tabStmt" class="subtab" onclick="switchView('statement')">Stock Statement</button>
   </div>
@@ -389,5 +389,10 @@ function drawStmt(){
 }
 
 load();
+
+// Live Stock / Stock Statement are chosen from the portal sub-nav (#stock / #statement)
+function alFromHash(){ const v=location.hash==='#statement'?'statement':'stock'; switchView(v);
+  document.querySelectorAll('.psub a').forEach(a=>{ const h=a.getAttribute('href')||''; a.classList.toggle('on', h.endsWith('#'+v)); }); }
+window.addEventListener('hashchange',alFromHash); alFromHash();
 </script>
 </body></html>

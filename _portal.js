@@ -51,18 +51,9 @@
     { id:'fleet', label:'Fleet', href:BASE+'/fleet/index.html', screens:[] },
     { id:'ar', label:'Accounts Receivables', href:BASE+'/ar/index.html', screens:[] },
     { id:'al', label:'Ashok Leyland', href:BASE+'/al/index.html', screens:[
-        {id:'stock',     label:'Live Stock', href:BASE+'/al/index.html'},
-        {id:'dashboard', label:'Sales Dashboard', href:BASE+'/al/mis.html#dashboard'},
-        {id:'dispatch',  label:'Dispatch Details', href:BASE+'/al/mis.html#dispatch'},
-        {id:'po',        label:'PO Status (MIS)', href:BASE+'/al/mis.html#po'},
-        {id:'daily',     label:'Daily Entry', href:BASE+'/al/mis.html#daily'},
-        {id:'summary',   label:'MIS Summary', href:BASE+'/al/mis.html#summary'},
-        {id:'kpis',      label:'KPIs', href:BASE+'/al/mis.html#kpis'},
-        {id:'plan',      label:'AL Plan', href:BASE+'/al/mis.html#plan'},
-        {id:'complaints',label:'Complaints', href:BASE+'/al/mis.html#complaints'},
-        {id:'vendors',   label:'Vendors', href:BASE+'/al/mis.html#vendors'},
-        {id:'sheets',    label:'Price & Calc Sheets', href:BASE+'/al/mis.html#sheets'},
-        {id:'import',    label:'Import / Export', href:BASE+'/al/mis.html#import'},
+        {id:'stock',     label:'Live Stock', href:BASE+'/al/index.html#stock'},
+        {id:'statement', label:'Stock Statement', href:BASE+'/al/index.html#statement'},
+        {id:'tracker',   label:'AL Tracker', href:BASE+'/al/mis.html#dashboard'},
       ] },
   ];
 

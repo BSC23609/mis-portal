@@ -275,7 +275,7 @@ export function chartsSvg(M, opt = {}) {
   // 2. DAILY CUMULATIVE SALES (last 3 months)
   const cols = ["#c0504d", "#9bbb59", "#7b5ea7"];   // oldest red, previous green, current purple (as in the workbook)
   el.push(linePanel(20, y, P, H2, "DAILY CUMULATIVE SALES", Array.from({ length: 31 }, (_, i) => String(i + 1)),
-    M.cumMonths.map((m, i) => ({ name: m.label, color: cols[i], marker: i === 2 ? "circle" : "none", labels: i === 2, vals: m.pts })),
+    M.cumMonths.map((m, i) => ({ name: m.label, color: cols[i], marker: i === 2 ? "circle" : "none", labels: i === 2, lastLabel: true, vals: m.pts })),
     { labelAll: true, maxLabels: 31, lblSize: 9.5 }));
   y += H2 + 16;
   // 3. FISCAL YEAR (cumulative)
