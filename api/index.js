@@ -2669,13 +2669,13 @@ async function alStmtModel(){
 function alStmtSvg(M){
   const els=[];
   const rect=(x,yy,w,h,f)=>els.push(`<rect x="${x}" y="${yy}" width="${w}" height="${h}" fill="${f}"/>`);
-  const txt=(x,yy,s,o={})=>els.push(`<text x="${x}" y="${yy}" font-family="DejaVu Sans" font-size="${o.size||9}"${o.bold?' font-weight="bold"':''} fill="${o.fill||'#222'}" text-anchor="${o.anchor||'start'}">${esc2(s)}</text>`);
+  const txt=(x,yy,s,o={})=>els.push(`<text x="${x}" y="${yy}" font-family="DejaVu Sans" font-size="${o.size||9}"${o.bold?' font-weight="bold"':''}${o.italic?' font-style="italic"':''} fill="${o.fill||'#222'}" text-anchor="${o.anchor||'start'}">${esc2(s)}</text>`);
   const GC="#c4d0da";
   const fdmy2=s=>{const m=String(s||"").slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?(m[3]+"-"+m[2]+"-"+m[1]):"";};
   const cut=(s,n)=>{s=String(s||"");return s.length>n?s.slice(0,n-1)+"…":s;};
   const cols=[
     {t:"Coil No",w:144,align:"l"},{t:"Recv Date",w:80,align:"l"},{t:"Item",w:180,align:"l"},{t:"Recv MT",w:72,align:"r"},
-    {t:"Prod Date",w:80,align:"l"},{t:"Prod Pcs",w:58,align:"r"},{t:"Prod MT",w:72,align:"r"},{t:"Scrap MT",w:66,align:"r"},
+    {t:"Prod Date",w:80,align:"l"},{t:"Prod Pcs",w:58,align:"r"},{t:"Prod MT",w:72,align:"r"},
     {t:"Sold Date",w:80,align:"l"},{t:"Sold Pcs",w:58,align:"r"},{t:"Sold MT",w:72,align:"r"},
     {t:"Bal Pcs",w:58,align:"r"},{t:"Bal MT",w:72,align:"r"},{t:"Aging",w:52,align:"r"},{t:"Status",w:104,align:"l"},
   ];
@@ -2692,10 +2692,18 @@ function alStmtSvg(M){
     if(ri%2) rect(16,y,tw,rH,"#f7fafc");
     const v=[cut(r.coilNo,20), fdmy2(r.recvDate), cut(r.coilItem,24), (r.coilQty?f3IN(r.coilQty):"—"),
       fdmy2(r.prodDate), (r.producedPcs||""), (r.producedTot?f3IN(r.producedTot):""),
-      (r.scrap>0.0005?f3IN(r.scrap):""), fdmy2(r.salesDate), (r.soldPcs||""), (r.soldTot?f3IN(r.soldTot):""),
+      fdmy2(r.salesDate), (r.soldPcs||""), (r.soldTot?f3IN(r.soldTot):""),
       (r.balPcs||""), f3IN(r.balance), (r.aging>=0?String(r.aging):""), r.status];
     cols.forEach((c,ci)=>put(c,y+15,v[ci]==null?"":String(v[ci]),{size:10.5,fill:"#1a2233"}));
     y+=rH; rowYs.push(y);
+    // scrap / cutting loss as its own row under the coil (matches the web statement)
+    if(r.scrap>0.0005){
+      rect(16,y,tw,rH,"#fdf1d8");
+      const cItem=cols.find(c=>c.t==="Item"), cPMt=cols.find(c=>c.t==="Prod MT");
+      txt(cItem.x+6,y+15,"Scrap / cutting loss",{size:10,italic:true,fill:"#9a6a00"});
+      txt(cPMt.x+cPMt.w-6,y+15,f3IN(r.scrap),{size:10,italic:true,fill:"#9a6a00",anchor:"end"});
+      y+=rH; rowYs.push(y);
+    }
   });
   rowYs.forEach(yy=>rect(16,yy,tw,1,GC));
   cols.forEach(c=>rect(c.x,gridTop,1,y-gridTop,GC)); rect(16+tw,gridTop,1,y-gridTop,GC);
