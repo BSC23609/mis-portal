@@ -152,12 +152,12 @@
           <button class="pbtn" style="margin-top:8px;background:#128c7e;border-color:#128c7e" id="alWaBtn" onclick="sendAlWaTest()">Send test WhatsApp</button>
           <span class="saved" id="savedAW"></span></div>
         <div class="fld" style="border-top:1px dashed #cfd8e4;padding-top:10px;margin-top:4px">
-          <label>Stock Statement image (in-house · per-coil received → produced → sold → balance)</label>
-          <div style="margin-top:4px">
-            <button class="pbtn" style="background:var(--blue);border-color:var(--blue)" id="alStmtMailBtn" onclick="sendAlStmtMailTest()">Statement test email</button>
-            <button class="pbtn" style="background:#128c7e;border-color:#128c7e;margin-left:6px" id="alStmtWaBtn" onclick="sendAlStmtWaTest()">Statement test WhatsApp</button>
-          </div>
-          <div style="color:var(--gray);font-size:12px;margin-top:4px">Uses the “Test email to” / “Test WhatsApp to” above.</div>
+          <label>Stock Statement image (in-house · coil-wise GRPO → Production → Sales)</label>
+          <div style="margin-top:6px"><input type="text" id="alStmtMailTo" placeholder="statement email to — you@bharatsteels.in"/>
+            <button class="pbtn" style="margin-top:6px;background:var(--blue);border-color:var(--blue)" id="alStmtMailBtn" onclick="sendAlStmtMailTest()">Statement test email</button></div>
+          <div style="margin-top:10px"><input type="text" id="alStmtWaTo" placeholder="statement WhatsApp to — 919500680093"/>
+            <button class="pbtn" style="margin-top:6px;background:#128c7e;border-color:#128c7e" id="alStmtWaBtn" onclick="sendAlStmtWaTest()">Statement test WhatsApp</button></div>
+          <div style="color:var(--gray);font-size:12px;margin-top:4px">Enter the number/email to send this statement to. If left blank, the “Test … to” boxes above are used.</div>
           <span class="saved" id="savedAStmt"></span></div>
       </div>
     </div>
@@ -313,7 +313,7 @@ async function sendAlWaTest(){
   finally{ b.disabled=false; b.textContent='Send test WhatsApp'; }
 }
 async function sendAlStmtMailTest(){
-  const to=$('alTestTo').value.trim(); if(!to){ alert('Enter a test email (Test email to)'); return; }
+  const to=($('alStmtMailTo').value.trim()||$('alTestTo').value.trim()); if(!to){ alert('Enter an email to send the statement to'); return; }
   const b=$('alStmtMailBtn'); b.disabled=true; b.textContent='Sending…';
   const msg=$('savedAStmt'); msg.style.display='inline'; msg.style.color='var(--gray)'; msg.textContent='sending…';
   try{ const r=await post({al_stmt_mail_test:true, test_to:to});
@@ -322,7 +322,7 @@ async function sendAlStmtMailTest(){
   finally{ b.disabled=false; b.textContent='Statement test email'; }
 }
 async function sendAlStmtWaTest(){
-  const to=$('alWaTestTo').value.trim(); if(!to){ alert('Enter a test WhatsApp number (Test WhatsApp to)'); return; }
+  const to=($('alStmtWaTo').value.trim()||$('alWaTestTo').value.trim()); if(!to){ alert('Enter a WhatsApp number to send the statement to'); return; }
   const b=$('alStmtWaBtn'); b.disabled=true; b.textContent='Sending…';
   const msg=$('savedAStmt'); msg.style.display='inline'; msg.style.color='var(--gray)'; msg.textContent='sending…';
   try{ const r=await post({al_stmt_whatsapp_test:true, al_wa_test_to:to});
