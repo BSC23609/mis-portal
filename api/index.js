@@ -1038,7 +1038,7 @@ async function handlerWheels(req, res){
       return res.status(200).end(png);
     }
     if (req.method === "GET" && fmt === "stmtpng"){
-      const png = await cachedPng("alstmt", 60);
+      const png = await buildAlStmtPng();   // always render fresh so WATI/email never get a stale cached layout
       res.setHeader("Content-Type", "image/png");
       res.setHeader("Content-Disposition", 'inline; filename="BSC_AshokLeyland_Statement_' + new Date().toISOString().slice(0,10).replace(/-/g,"") + '.png"');
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
