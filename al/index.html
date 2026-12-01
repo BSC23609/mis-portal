@@ -136,8 +136,8 @@ const fMT=n=>f3(n||0);
 const key=r=>r.ItemCode+'|'+r.WhsCode;
 const isCoil=n=>/COIL/i.test(n||'');
 const isPlate=n=>/PLATE/i.test(n||'');
-// category: 'coil' | 'plate' | 'sheet' (sheet = everything that is neither coil nor plate: SHEET, CTL, FLAT…)
-const catOf=n=>isCoil(n)?'coil':(isPlate(n)?'plate':'sheet');
+// category: 'coil' | 'plate' | 'sheet'. A piece named PLATE but under 5mm thick counts as a Sheet.
+const catOf=(n,t)=>isCoil(n)?'coil':(isPlate(n)?((num(t)>0&&num(t)<5)?'sheet':'plate'):'sheet');
 function fdate(s){if(!s)return '';const m=String(s).slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return esc(String(s));const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];return `${m[3]}-${M[+m[2]-1]}-${m[1].slice(2)}`;}
 function ageDays(s){if(!s)return null;const m=String(s).slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return null;const d=new Date(+m[1],+m[2]-1,+m[3]);const t=new Date();const d0=Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());const n=Math.round(d0/86400000);return n>=0?n:null;}
 function fage(s){const n=ageDays(s);return n==null?'':String(n);}
@@ -224,8 +224,8 @@ function flatSectionHtml(rows, coilLabel, emptyMsg, showLen){
 function draw(){
   const rows=filtered();
   const coilRows =rows.filter(r=>catOf(r.ItemName)==='coil');
-  const plateRows=rows.filter(r=>catOf(r.ItemName)==='plate');
-  const sheetRows=rows.filter(r=>catOf(r.ItemName)==='sheet');
+  const plateRows=rows.filter(r=>catOf(r.ItemName,r.T)==='plate');
+  const sheetRows=rows.filter(r=>catOf(r.ItemName,r.T)==='sheet');
   const sum=rs=>rs.reduce((a,r)=>a+r.OnHand,0);
   const cnt=rs=>rs.reduce((a,r)=>a+((COILS[key(r)]||[]).length),0);
 
@@ -361,7 +361,7 @@ function drawStmt(){
   const gcol=`<col style="width:94px"><col style="width:120px"><col style="width:150px"><col style="width:112px"><col style="width:66px"><col style="width:42px">`;
   let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl trktbl" style="min-width:2016px;table-layout:fixed">`
     +`<colgroup>${gcol}${gcol}${gcol}<col style="width:66px"><col style="width:42px"><col style="width:46px"><col style="width:100px"></colgroup><thead>`
-    +`<tr class="grp"><th colspan="6">GRPO — coil received</th><th colspan="6" class="bsep">Production — cut to sheets / plates</th><th colspan="6" class="bsep">Sales</th><th colspan="2" class="bsep">Difference (Balance)</th><th rowspan="2" class="num bsep">Aging</th><th rowspan="2" class="bsep">Status</th></tr>`
+    +`<tr class="grp"><th colspan="6">GRPO — coil received</th><th colspan="6" class="bsep">Production — cut to sheets / plates</th><th colspan="6" class="bsep">Sales</th><th colspan="2" class="bsep">Balance</th><th rowspan="2" class="num bsep">Aging</th><th rowspan="2" class="bsep">Status</th></tr>`
     +`<tr>`
     +`<th class="num">Date</th><th>Item Code</th><th>Item Name</th><th>Coil No</th><th class="num">Qty</th><th class="num">Pcs</th>`
     +`<th class="num bsep">Date</th><th>Item Code</th><th>Item Name</th><th>Coil No</th><th class="num">Qty</th><th class="num">Pcs</th>`

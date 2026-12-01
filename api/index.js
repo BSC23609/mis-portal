@@ -2835,7 +2835,7 @@ function alStmtSvg(M){
   grpSpan("grpo","GRPO — coil received");
   grpSpan("prod","Production");
   grpSpan("sale","Sales");
-  grpSpan("diff","Difference (Balance)");
+  grpSpan("diff","Balance");
   C.filter(c=>!span2.includes(c.k)).forEach(c=>put(c,y+h1+15,c.t,{size:10,bold:true,fill:"#2a3a4a"}));
   y+=h1+h2;
   const bodyTop=y, rH=24;
