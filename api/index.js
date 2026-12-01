@@ -1619,8 +1619,8 @@ async function handlerWheels(req, res){
       }
       // Ashok Leyland STOCK STATEMENT WhatsApp — test send (reuses the AL image template)
       if (body.al_stmt_whatsapp_test) {
-        const tmpl = process.env.AL_WA_TEMPLATE;
-        if (!tmpl) return json(res, 200, { ok: true, skipped: "AL_WA_TEMPLATE not set on server" });
+        const tmpl = process.env.AL_STMT_WA_TEMPLATE || process.env.AL_WA_TEMPLATE;
+        if (!tmpl) return json(res, 200, { ok: true, skipped: "AL_STMT_WA_TEMPLATE not set on server (create the 'currently_held_stock_status' template and set the env var)" });
         if (!watiBase() || !watiKey()) return json(res, 200, { ok: true, skipped: "WATI not configured on server (need WATI_API_URL + token)" });
         let num = String(body.al_wa_test_to || "").trim();
         if (!num) { const recips = await wheelsRecipients(); num = recipientMobiles(recips, "al_wa")[0] || ""; }
