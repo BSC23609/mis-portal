@@ -89,6 +89,7 @@ const REG = {
     {k:'vendor',l:'Vendor Name',t:'sel',o:vendorOpts,wrap:1},{k:'material',l:'Material No.'},{k:'item',l:'Item',wrap:1},{k:'po_no',l:'PO No.'},{k:'po_date',l:'PO Dt.',t:'date'},
     {k:'grade',l:'Grade',t:'sel',o:()=>GRADES},{k:'inv_date',l:'Inv. Dt.',t:'date'},{k:'fy',l:'FY',calc:1},{k:'month',l:'In Month',calc:1},{k:'inv_no',l:'Inv. No.'},
     {k:'qty',l:'Inv. Qty (MT)',t:'num',sum:1},{k:'vehicle',l:'Vehicle No.'},{k:'heat',l:'Heat No.'},{k:'make',l:'Make',t:'sel',o:()=>MAKES},{k:'remarks',l:'Remarks',wrap:1},
+    {k:'cancelled',l:'Cancelled',t:'bool',title:'Cancelled invoices stay listed but are not counted anywhere (SAP cancellations are ticked automatically)'},
     {k:'source',l:'From',calc:1,fmt:r=>r.source==='sap'?'<span class="tag" title="'+esc('SAP ship-to: '+(r.sap_shipto||'')+' · '+(r.sap_desc||''))+'">SAP</span>':'<span class="muted">Excel</span>'}],
     data:()=> S.model.dispatch||[], sort:(a,b)=>(b.inv_date||'').localeCompare(a.inv_date||'')||String(b.inv_no).localeCompare(String(a.inv_no)),
     filters:['fy','month','vendor','grade','make'] },
@@ -141,16 +142,16 @@ function regView(key, opt={}){
   const fl=cfg.filters||[];
   const valsOf=k=>Array.from(new Set(rows.map(r=>String(r[k]??'')).filter(Boolean))).sort();
   for(const k of fl) if(q[k]) rows=rows.filter(r=>String(r[k]??'')===q[k]);
-  if(key==='po' && q.openOnly) rows=rows.filter(r=>r.status==='Open');
+  if(key==='po' && q.openOnly!==false) rows=rows.filter(r=>r.status==='Open'&&r.balance>0);
   if(q.s){ const s=q.s.toLowerCase(); rows=rows.filter(r=>cfg.cols.some(c=>String(r[c.k]??'').toLowerCase().includes(s))); }
-  const tot={}; for(const c of cfg.cols) if(c.sum) tot[c.k]=rows.reduce((a,r)=>a+(+r[c.k]||0),0);
+  const tot={}; for(const c of cfg.cols) if(c.sum) tot[c.k]=rows.reduce((a,r)=>a+(r.cancelled?0:(+r[c.k]||0)),0);
   const lim=q.all?rows.length:Math.min(rows.length,300);
   const head=cfg.cols.map(c=>`<th class="${c.t==='num'?'num':''}"${c.title?' title="'+esc(c.title)+'"':''}>${esc(c.l)}</th>`).join('')+'<th></th>';
   const addRow = EDIT && EDIT.key===key && EDIT.id==='new' ? `<tr class="edit">${cfg.cols.map(c=>'<td>'+inputHtml(c,EDIT.seed||{})+'</td>').join('')}<td class="act"><button class="btn sm pri" onclick="saveEdit()">Save</button> <button class="btn sm" onclick="cancelEdit()">Cancel</button></td></tr>` : '';
   const body=rows.slice(0,lim).map(r=>{
     const rid=r.id;
     if(EDIT && EDIT.key===key && EDIT.id===rid) return `<tr class="edit">${cfg.cols.map(c=>'<td>'+inputHtml(c,r)+'</td>').join('')}<td class="act"><button class="btn sm pri" onclick="saveEdit()">Save</button> <button class="btn sm" onclick="cancelEdit()">Cancel</button></td></tr>`;
-    return `<tr>${cfg.cols.map(c=>`<td class="${c.t==='num'?'num':''}${c.wrap?' wrap':''}${c.t==='date'?' nw':''}">${cellHtml(c,r)}</td>`).join('')}<td class="act">${rid?`<button class="btn sm" onclick="startEdit('${key}',${rid})">Edit</button> <button class="btn sm red" onclick="delRow('${key}',${rid})">✕</button>`:''}</td></tr>`;
+    return `<tr${r.cancelled?' style="text-decoration:line-through;color:#9aa5b1"':''}>${cfg.cols.map(c=>`<td class="${c.t==='num'?'num':''}${c.wrap?' wrap':''}${c.t==='date'?' nw':''}">${cellHtml(c,r)}</td>`).join('')}<td class="act">${rid?`<button class="btn sm" onclick="startEdit('${key}',${rid})">Edit</button> <button class="btn sm red" onclick="delRow('${key}',${rid})">✕</button>`:''}</td></tr>`;
   }).join('');
   const totRow = Object.keys(tot).length ? `<tr class="tot">${cfg.cols.map((c,i)=>`<td class="${c.t==='num'?'num':''}">${i===0?'Total ('+rows.length+')':(c.sum?f2(tot[c.k]):'')}</td>`).join('')}<td></td></tr>` : '';
   const fhtml = fl.map(k=>{ const vals=k==='status'&&key==='po'?['Open','Completed','Short closed']:valsOf(k); return `<label>${esc(k)} <select onchange="Q['${key}']['${k}']=this.value;render()"><option value="">All</option>${vals.map(v=>`<option${q[k]===v?' selected':''}>${esc(v)}</option>`).join('')}</select></label>`; }).join('');
@@ -159,7 +160,7 @@ function regView(key, opt={}){
       <button class="btn pri" onclick="startEdit('${key}','new')">＋ Add</button></div>
     ${opt.note?'<div class="note">'+opt.note+'</div>':''}
     <div class="filters"><input type="search" placeholder="Search…" value="${esc(q.s||'')}" oninput="Q['${key}'].s=this.value;clearTimeout(window._st);window._st=setTimeout(render,250)"/>${fhtml}
-      ${key==='po'?`<label><input type="checkbox"${q.openOnly?' checked':''} onchange="Q.po.openOnly=this.checked;render()"/> Open only</label>`:''}
+      ${key==='po'?`<label><input type="checkbox"${q.openOnly!==false?' checked':''} onchange="Q.po.openOnly=this.checked;render()"/> Only lines with balance</label>`:''}
       <span class="fcount">${rows.length} row(s)${rows.length>lim?` · showing ${lim} · <a class="clr" onclick="Q['${key}'].all=1;render()">show all</a>`:''}</span></div>
     <div class="card" style="padding:0"><div class="tblwrap scroll" style="max-height:70vh"><table class="reg"><thead><tr>${head}</tr></thead>
     <tbody>${addRow}${body||`<tr><td colspan="${cfg.cols.length+1}" class="empty">No rows yet — use ＋ Add, or Import / Export to load the Excel.</td></tr>`}</tbody>${totRow?'<tfoot>'+totRow+'</tfoot>':''}</table></div></div>`;
@@ -200,23 +201,24 @@ function viewDaily(){
   const M=S.model; const rows=M.daily.slice().reverse();
   const q=Q.daily=Q.daily||{}; const lim=q.all?rows.length:62;
   return `<div class="bar2"><h2>Daily Entry — PO Balance · Stock · Cutting Plan</h2><span class="sp"></span><button class="btn" onclick="exportDaily()">⬇ Excel</button></div>
-    <div class="note">Same as the DASHBOARD sheet. Daily dispatch and cumulative sales are calculated from Dispatch Details. Grey italic = not entered (carried from the previous day, or today's PO balance calculated from PO Status). Type a value and press Save on that row.</div>
+    <div class="note">Same as the DASHBOARD sheet. Values are whole numbers (decimals are rounded when you save). Daily dispatch and cumulative sales are calculated from Dispatch Details. Grey italic = not entered (carried from the previous day, or today's PO balance calculated from PO Status). Type a value and press Save on that row.</div>
     <div class="card" style="padding:0"><div class="tblwrap scroll" style="max-height:72vh"><table class="reg">
     <thead><tr><th>Date</th><th class="num">PO Balance</th><th class="num">Cumulative Sales</th><th class="num">Stock</th><th class="num">Cutting Plan</th><th class="num">Daily Dispatch</th><th>Remarks</th><th></th></tr></thead><tbody>
     ${rows.slice(0,lim).map(r=>`<tr data-d="${r.date}">
       <td>${fmtD(r.date)}</td>
-      <td class="num"><input type="number" step="any" class="d-pob" value="${r.auto_pob||r.po_balance===null?'':r.po_balance}" placeholder="${r.po_balance===null?'':f2(r.po_balance)}" style="width:100px"/></td>
-      <td class="num">${f2(r.cum_sales)}</td>
-      <td class="num"><input type="number" step="any" class="d-stock" value="${r.carry_stock||r.stock===null?'':r.stock}" placeholder="${r.stock===null?'':f2(r.stock)}" style="width:100px"/></td>
-      <td class="num"><input type="number" step="any" class="d-cut" value="${r.cutting_plan===null?'':r.cutting_plan}" style="width:90px"/></td>
-      <td class="num">${f2(r.dispatch)}</td>
+      <td class="num"><input type="number" step="1" class="d-pob" value="${r.auto_pob||r.po_balance===null?'':r.po_balance}" placeholder="${r.po_balance===null?'':f0(r.po_balance)}" style="width:100px"/></td>
+      <td class="num">${f0(r.cum_sales)}</td>
+      <td class="num"><input type="number" step="1" class="d-stock" value="${r.carry_stock||r.stock===null?'':r.stock}" placeholder="${r.stock===null?'':f0(r.stock)}" style="width:100px"/></td>
+      <td class="num"><input type="number" step="1" class="d-cut" value="${r.cutting_plan===null?'':r.cutting_plan}" style="width:90px"/></td>
+      <td class="num">${f0(r.dispatch)}</td>
       <td><input class="d-rem" value="${esc(r.remarks)}"/></td>
       <td class="act"><button class="btn sm pri" onclick="saveDaily(this,${r.id||0})">Save</button></td></tr>`).join('')}
     </tbody></table></div></div>${rows.length>lim?'<a class="clr" onclick="Q.daily.all=1;render()">show all '+rows.length+' days</a>':''}`;
 }
 async function saveDaily(btn,id){
   const tr=btn.closest('tr'); const g=c=>tr.querySelector(c).value;
-  const row={ date:tr.dataset.d, po_balance:g('.d-pob')===''?'':+g('.d-pob'), stock:g('.d-stock')===''?'':+g('.d-stock'), cutting_plan:g('.d-cut')===''?'':+g('.d-cut'), remarks:g('.d-rem') };
+  const R0=v=>v===''?'':Math.round(+v);
+  const row={ date:tr.dataset.d, po_balance:R0(g('.d-pob')), stock:R0(g('.d-stock')), cutting_plan:R0(g('.d-cut')), remarks:g('.d-rem') };
   if(id) row.id=id; btn.textContent='…';
   try{ await api({action:'save',sheet:'daily',row}); await load(); render(); }catch(e){ alert(e.message); btn.textContent='Save'; }
 }

@@ -64,8 +64,11 @@ const normName = s => String(s || "").replace(/\s+/g, " ").trim().toUpperCase();
 export function buildModel(D, today) {
   today = today || istToday();
   const R = D.rows || {};
-  const disp = (R.dispatch || []).map(r => ({ ...r, inv_date: isoDate(r.inv_date), po_date: isoDate(r.po_date), qty: n(r.qty) }))
-    .map(r => ({ ...r, fy: fyOf(r.inv_date), month: r.inv_date ? MON3[+r.inv_date.slice(5, 7) - 1] : "" }));
+  const cancelledSet = new Set(((D.grids || {}).sapcancelled || {}).inv || []);
+  const dispAll = (R.dispatch || []).map(r => ({ ...r, inv_date: isoDate(r.inv_date), po_date: isoDate(r.po_date), qty: n(r.qty) }))
+    .map(r => ({ ...r, fy: fyOf(r.inv_date), month: r.inv_date ? MON3[+r.inv_date.slice(5, 7) - 1] : "",
+      cancelled: r.cancelled === true || r.cancelled === "true" || cancelledSet.has(String(r.inv_no || "").trim()) }));
+  const disp = dispAll.filter(r => !r.cancelled);     // cancelled invoices: shown, never counted
 
   // ---- MIS: PO-line status ----  billed = invoices for that material + PO no (+ manual adjustment)
   const billedBy = {};
@@ -97,13 +100,13 @@ export function buildModel(D, today) {
     if (dt.slice(8) === "01") cum = 0;
     const q = r3(dayQty[dt] || 0); cum = r3(cum + q);
     const e = dailyRows[dt] || {};
-    let pob = blank(e.po_balance) ? null : n(e.po_balance), stock = blank(e.stock) ? null : n(e.stock);
+    let pob = blank(e.po_balance) ? null : Math.round(n(e.po_balance)), stock = blank(e.stock) ? null : Math.round(n(e.stock));
     let auto_pob = false, carry_stock = false;
-    if (pob === null && dt === today) { pob = r2(poTot.open_balance); auto_pob = true; }
+    if (pob === null && dt === today) { pob = Math.round(poTot.open_balance); auto_pob = true; }
     if (pob === null && lastPOB !== null) { pob = lastPOB; auto_pob = true; }
     if (stock === null && lastStock !== null) { stock = lastStock; carry_stock = true; }
     if (pob !== null) lastPOB = pob; if (stock !== null) lastStock = stock;
-    daily.push({ date: dt, id: e.id || null, po_balance: pob, auto_pob, stock, carry_stock, cutting_plan: blank(e.cutting_plan) ? null : n(e.cutting_plan),
+    daily.push({ date: dt, id: e.id || null, po_balance: pob, auto_pob, stock, carry_stock, cutting_plan: blank(e.cutting_plan) ? null : Math.round(n(e.cutting_plan)),
       dispatch: q, cum_sales: cum, remarks: e.remarks || "" });
   }
 
@@ -187,7 +190,7 @@ export function buildModel(D, today) {
   const todayRow = daily.find(r => r.date === today) || {};
   const mtd = (daily.filter(r => r.date.slice(0, 7) === today.slice(0, 7)).pop() || {}).cum_sales || 0;
   return {
-    today, fy: curFY, fyList, po, poTot, openPOs, dispatch: disp, daily, trend, trendRange: [tFrom, tTo],
+    today, fy: curFY, fyList, po, poTot, openPOs, dispatch: dispAll, cancelledCount: dispAll.length - disp.length, daily, trend, trendRange: [tFrom, tTo],
     monthly, monthlyCum, fyChart, dailyGrid, cumMonths, vendorRows, gradeRows, kpi, plan,
     head: { mtd: r2(mtd), fytd: r2(monthlyCum[curFY][curIdx] || 0), open_balance: poTot.open_balance, open_pos: openPOs,
       stock: todayRow.stock ?? null, yesterday: r2(dayQty[addDays(today, -1)] || 0) }
@@ -196,7 +199,7 @@ export function buildModel(D, today) {
 
 // ---------- the 3 Dashboard graphs as one SVG (same SVG on screen and in the PNG report) ----------
 const ESC = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const fmtN = v => { if (v === null || v === undefined) return ""; const a = Math.abs(v); return a >= 100 ? Math.round(v).toLocaleString("en-IN") : (Math.round(v * 100) / 100).toLocaleString("en-IN"); };
+const fmtN = v => (v === null || v === undefined) ? "" : Math.round(v).toLocaleString("en-IN");   // charts: whole numbers only
 function niceMax(v) { if (v <= 0) return 10; const p = Math.pow(10, Math.floor(Math.log10(v))); const f = v / p; const s = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10; return s * p; }
 const MARK = {
   square: (x, y, c) => `<rect x="${x - 3.5}" y="${y - 3.5}" width="7" height="7" fill="${c}"/>`,

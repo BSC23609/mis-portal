@@ -9,7 +9,7 @@
       powershell -ExecutionPolicy Bypass -File C:\scripts\refresh_al_sales.ps1
   Uses C:\scripts\config.ini: server/database/username/password (SAP) + base + cron_secret (portal),
   the same keys fleet_refresh.ps1 uses.
-  build 2026-12-01b - batch lookup in one pass (marker: ALSALES-PS-1201B)
+  build 2026-12-01c - also sends cancelled invoice nos (marker: ALSALES-PS-1201C)
 #>
 $ErrorActionPreference = "Stop"
 $Cfg  = "C:\scripts\config.ini"
@@ -82,7 +82,15 @@ foreach($r in $dt.Rows){
 Log ("Sending " + $lines.Count + " AL invoice line(s) since " + $From + " to the portal...")
 if(-not $lines.Count){ Log "Nothing to send."; exit 0 }
 
-$payload = @{ from = $From; lines = $lines }
+# cancelled AL invoices (and their cancellation documents) - the portal leaves these out of every total
+$cancelled = @()
+try{
+  $ct = Q "SELECT DISTINCT CAST(h.DocNum AS varchar(20)) AS n FROM OINV h WHERE h.CardCode = '$Card' AND h.CANCELED IN ('Y','C') AND h.DocDate >= '$From'"
+  foreach($c in $ct.Rows){ $cancelled += [string]$c["n"] }
+  Log ("SAP: " + $cancelled.Count + " cancelled invoice no(s)")
+}catch{ Log ("WARN cancelled-invoice query failed: " + $_.Exception.Message) }
+
+$payload = @{ from = $From; lines = $lines; cancelled = @($cancelled) }
 $json = $payload | ConvertTo-Json -Depth 5 -Compress
 $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
 try{

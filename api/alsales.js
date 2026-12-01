@@ -19,9 +19,10 @@ const getSql = () => (sql = sql || neon(process.env.DATABASE_URL));
 export const FIELDS = {
   vendors: ["sno", "code", "name", "area", "contact", "phone", "email", "status", "remarks", "sap_names"],
   plan: ["date", "vendor", "size", "grade", "tonnage", "nos", "remarks", "planned", "actual"],
-  dispatch: ["vendor", "material", "item", "po_no", "po_date", "grade", "inv_date", "inv_no", "qty", "vehicle", "heat", "make", "remarks", "source", "sap_key", "sap_desc", "sap_shipto"],
+  dispatch: ["vendor", "material", "item", "po_no", "po_date", "grade", "inv_date", "inv_no", "qty", "vehicle", "heat", "make", "remarks", "source", "sap_key", "sap_desc", "sap_shipto", "cancelled"],
   po: ["material", "item", "po_no", "po_date", "grade", "po_qty", "billed_adj", "short_close", "stock", "ctl_plan", "in_transit", "a0_30", "a31_60", "a60", "price", "remarks"],
   daily: ["date", "po_balance", "stock", "cutting_plan", "remarks"],
+
   complaints: ["sno", "date", "vendor", "inv_no", "inv_date", "description", "solution", "response", "status", "remarks", "closed_date"],
   tests: ["date", "vendor", "inv_no", "heat", "status", "recd_date", "remarks"]
 };
@@ -34,6 +35,7 @@ async function readBody(req) {
 }
 function clean(sheet, row) {
   const o = {};
+  if (sheet === "daily") for (const k of ["po_balance", "stock", "cutting_plan"]) if (row[k] !== undefined && row[k] !== null && row[k] !== "" && isFinite(+row[k])) row = { ...row, [k]: Math.round(+row[k]) };
   for (const k of FIELDS[sheet] || []) {
     let v = row[k];
     if (v === undefined) continue;
@@ -163,7 +165,7 @@ function heatOf(l) { const m = /BATCH\s*NO\.?\s*[:\-]?\s*([A-Z0-9 ,\/]+)/i.exec(
 const toks = v => new Set(String(v || "").toUpperCase().replace(/\s+/g, "").split(/[,\/;]+/).filter(Boolean));
 const sameSet = (a, b) => { const A = toks(a), B = toks(b); if (A.size !== B.size) return false; for (const x of A) if (!B.has(x)) return false; return true; };
 // Field-by-field check of the Excel history against SAP (stored as al_mis_grid key 'sapcheck', shown on AL Tracker -> Excel vs SAP)
-async function sapCheck(db, lines, from, disp) {
+async function sapCheck(db, lines, from, disp, cancelledInv) {
   const S = {}, X = {};
   for (const l of lines) { const k = String(l.inv_no); const o = S[k] = S[k] || { qty: 0, date: String(l.inv_date || "").slice(0, 10), po: new Set(), mat: new Set(), veh: String(l.vehicle || "").replace(/\s+/g, "").toUpperCase(), heat: new Set(), ship: l.shipto, desc: [] };
     o.qty += Number(l.qty) || 0; if (l.po_no) o.po.add(String(l.po_no).trim()); const m = (/R\d{7}/i.exec(l.freetxt || "") || [])[0]; if (m) o.mat.add(m.toUpperCase());
@@ -174,7 +176,7 @@ async function sapCheck(db, lines, from, disp) {
   const rows = []; const j = s => [...s].join(", ");
   let lastX = ""; for (const k in X) if (X[k].date > lastX) lastX = X[k].date;
   for (const k in X) { const x = X[k], s = S[k];
-    if (!s) { if (x.date >= from) rows.push({ inv_no: k, date: x.date, vendor: x.vendor, field: "Invoice", excel: "in Excel", sap: "not found in SAP (cancelled / wrong number?)" }); continue; }
+    if (!s) { if (x.date >= from) rows.push({ inv_no: k, date: x.date, vendor: x.vendor, field: cancelledInv.has(k) ? "Cancelled in SAP" : "Invoice", excel: x.qty.toFixed(3) + " MT in Excel", sap: cancelledInv.has(k) ? "cancelled — not counted in the app" : "not found in SAP (wrong number?)" }); continue; }
     const add = (field, a, b) => rows.push({ inv_no: k, date: x.date || s.date, vendor: x.vendor, field, excel: a, sap: b });
     if (Math.abs(x.qty - s.qty) > 0.005) add("Qty (MT)", +x.qty.toFixed(3), +s.qty.toFixed(3));
     if (x.date !== s.date) add("Invoice date", x.date, s.date);
@@ -194,6 +196,11 @@ async function sapCheck(db, lines, from, disp) {
 export async function sapSync(db, body) {
   const lines = Array.isArray(body.lines) ? body.lines : [];
   const from = String(body.from || "2026-04-01").slice(0, 10);
+  if (Array.isArray(body.cancelled)) {
+    const inv = [...new Set(body.cancelled.map(x => String(x).trim()).filter(Boolean))];
+    await db`insert into al_mis_grid (key,grid,updated_by) values ('sapcancelled', ${JSON.stringify({ at: new Date().toISOString(), inv })}::jsonb, 'sap')
+             on conflict (key) do update set grid=excluded.grid, updated_at=now(), updated_by='sap'`;
+  }
   if (!lines.length) return { ok: true, note: "no lines" };
   const all = await db`select id, sheet, data from al_mis_rows where sheet in ('dispatch','po','vendors')`;
   const disp = all.filter(r => r.sheet === "dispatch"), po = all.filter(r => r.sheet === "po").map(r => r.data), ven = all.filter(r => r.sheet === "vendors").map(r => r.data);
@@ -242,6 +249,6 @@ export async function sapSync(db, body) {
   }
   for (const r of disp) if (r.data.source === "sap" && r.data.sap_key && !seen.has(r.data.sap_key) && String(r.data.inv_date || "") >= from) {
     await db`delete from al_mis_rows where id=${r.id}`; out.removed++; }
-  let check = null; try { check = await sapCheck(db, lines, from, disp); } catch (e) { check = { error: String(e.message || e) }; }
+  let check = null; try { check = await sapCheck(db, lines, from, disp, new Set((body.cancelled || []).map(x => String(x).trim()))); } catch (e) { check = { error: String(e.message || e) }; }
   return { ok: true, lines: lines.length, ...out, check };
 }
