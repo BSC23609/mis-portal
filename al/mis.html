@@ -75,7 +75,8 @@ const vendorOpts = () => (S.rows.vendors||[]).map(v=>v.name).filter(Boolean).sor
 const REG = {
   vendors:{ title:'Vendor Master', sheet:'vendors', cols:[
     {k:'sno',l:'S.No.',t:'num',w:50},{k:'code',l:'Vendor Code'},{k:'name',l:'Vendor Name',wrap:1},{k:'area',l:'Area'},{k:'contact',l:'Contact Person'},
-    {k:'phone',l:'Contact No.'},{k:'email',l:'Email'},{k:'status',l:'Status',t:'sel',o:()=>VSTAT},{k:'remarks',l:'Remarks',wrap:1}], sort:(a,b)=>(+a.sno||999)-(+b.sno||999) },
+    {k:'phone',l:'Contact No.'},{k:'email',l:'Email'},{k:'status',l:'Status',t:'sel',o:()=>VSTAT},{k:'remarks',l:'Remarks',wrap:1},
+    {k:'sap_names',l:'SAP ship-to names',wrap:1,title:'Comma-separated SAP ship-to names that belong to this vendor (only needed when the automatic match picks the wrong vendor)'}], sort:(a,b)=>(+a.sno||999)-(+b.sno||999) },
   plan:{ title:'AL Plan', sheet:'plan', cols:[
     {k:'date',l:'Date',t:'date'},{k:'vendor',l:'Vendor Name',t:'sel',o:vendorOpts,wrap:1},{k:'size',l:'Size'},{k:'grade',l:'Grade',t:'sel',o:()=>GRADES},
     {k:'tonnage',l:'Tonnage',t:'num',sum:1},{k:'nos',l:'Nos',t:'num',sum:1},{k:'remarks',l:'Remarks',wrap:1},{k:'planned',l:'Planned Delivery',t:'date'},
@@ -84,7 +85,8 @@ const REG = {
   dispatch:{ title:'Dispatch Details', sheet:'dispatch', cols:[
     {k:'vendor',l:'Vendor Name',t:'sel',o:vendorOpts,wrap:1},{k:'material',l:'Material No.'},{k:'item',l:'Item',wrap:1},{k:'po_no',l:'PO No.'},{k:'po_date',l:'PO Dt.',t:'date'},
     {k:'grade',l:'Grade',t:'sel',o:()=>GRADES},{k:'inv_date',l:'Inv. Dt.',t:'date'},{k:'fy',l:'FY',calc:1},{k:'month',l:'In Month',calc:1},{k:'inv_no',l:'Inv. No.'},
-    {k:'qty',l:'Inv. Qty (MT)',t:'num',sum:1},{k:'vehicle',l:'Vehicle No.'},{k:'heat',l:'Heat No.'},{k:'make',l:'Make',t:'sel',o:()=>MAKES},{k:'remarks',l:'Remarks',wrap:1}],
+    {k:'qty',l:'Inv. Qty (MT)',t:'num',sum:1},{k:'vehicle',l:'Vehicle No.'},{k:'heat',l:'Heat No.'},{k:'make',l:'Make',t:'sel',o:()=>MAKES},{k:'remarks',l:'Remarks',wrap:1},
+    {k:'source',l:'From',calc:1,fmt:r=>r.source==='sap'?'<span class="tag" title="'+esc('SAP ship-to: '+(r.sap_shipto||'')+' · '+(r.sap_desc||''))+'">SAP</span>':'<span class="muted">Excel</span>'}],
     data:()=> S.model.dispatch||[], sort:(a,b)=>(b.inv_date||'').localeCompare(a.inv_date||'')||String(b.inv_no).localeCompare(String(a.inv_no)),
     filters:['fy','month','vendor','grade','make'] },
   po:{ title:'PO Status (MIS)', sheet:'po', cols:[
@@ -429,7 +431,7 @@ function render(){
   if(!S.model){ return; }
   let html='';
   if(v==='dashboard') html=viewDashboard();
-  else if(v==='dispatch') html=regView('dispatch',{note:'Was the DISPATCH DETAILS sheet. FY and month are worked out from the invoice date. Billed quantities in PO Status come from here.'});
+  else if(v==='dispatch') html=regView('dispatch',{note:'Was the DISPATCH DETAILS sheet. New invoices to ASHOK LEYLAND LIMITED (7206270) come in from SAP automatically (tagged SAP); you can still correct vendor, item, grade or remarks and your edit is kept. FY and month are worked out from the invoice date. Billed in PO Status comes from here.'});
   else if(v==='po') html=`<div class="kpis"><div class="kpi"><div class="lab">PO Qty</div><div class="val">${f2(S.model.poTot.po_qty)}</div></div><div class="kpi"><div class="lab">Billed</div><div class="val">${f2(S.model.poTot.billed)}</div></div><div class="kpi"><div class="lab">Open balance</div><div class="val">${f2(S.model.poTot.open_balance)}</div><div class="sub">${S.model.openPOs} open line(s)</div></div><div class="kpi"><div class="lab">Stock</div><div class="val">${f2(S.model.poTot.stock)}</div></div><div class="kpi"><div class="lab">Open value</div><div class="val">₹${f2(S.model.poTot.value/1e5)}<small> L</small></div></div></div>`+regView('po',{note:'Was the MIS sheet. Billed = Dispatch Details for the same material + PO no (+ Billed adj.). Tick <b>Short close</b> instead of typing “SC” over the balance.'});
   else if(v==='daily') html=viewDaily();
   else if(v==='summary') html=viewSummary();

@@ -1,0 +1,77 @@
+<#
+  refresh_al_sales.ps1 - Ashok Leyland Sales MIS feed (replaces typing DISPATCH DETAILS by hand).
+  Reads every A/R invoice line billed to ASHOK LEYLAND LIMITED (7206270) = BSC14489 from 1-Apr-2026
+  and POSTs it to the portal (/api/alsales?fmt=sapsync). The portal adds new invoices, keeps the
+  Excel history untouched, and removes invoices that were cancelled in SAP.
+  Nothing is written to SAP. No git push, so no Vercel deploy.
+
+  Run (PowerShell or cmd on the VM):
+      powershell -ExecutionPolicy Bypass -File C:\scripts\refresh_al_sales.ps1
+  Uses C:\scripts\config.ini: server/database/username/password (SAP) + base + cron_secret (portal),
+  the same keys fleet_refresh.ps1 uses.
+  build 2026-12-01a (marker: ALSALES-PS-1201A)
+#>
+$ErrorActionPreference = "Stop"
+$Cfg  = "C:\scripts\config.ini"
+$Log  = "C:\scripts\refresh_al_sales.log"
+$From = "2026-04-01"
+$Card = "BSC14489"
+function Log($m){ "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss'))  $m" | Tee-Object -FilePath $Log -Append }
+
+$ini=@{}; Get-Content $Cfg | ForEach-Object { if($_ -match '^\s*([^=;#\[]+)=(.*)$'){ $ini[$matches[1].Trim()]=$matches[2].Trim() } }
+$dbUser = if($ini.username){$ini.username}else{$ini.user}
+if(-not $ini.server -or -not $dbUser){ Log "ERROR: config.ini missing server/username"; exit 1 }
+$base = if($ini.base){$ini.base}else{"https://mis.bharatsteels.in"}
+if(-not $ini.cron_secret){ Log "ERROR: config.ini has no cron_secret= line (same value as Vercel CRON_SECRET)"; exit 1 }
+$connStr="Server=$($ini.server);Database=$($ini.database);User Id=$dbUser;Password=$($ini.password);TrustServerCertificate=True;Connect Timeout=30"
+
+$sql = @"
+SELECT h.DocEntry AS entry, l.LineNum AS line, h.DocNum AS inv_no,
+       CONVERT(char(10), h.DocDate, 120) AS inv_date,
+       ISNULL(NULLIF(LTRIM(RTRIM(h.NumAtCard)),''), l.BaseAtCard) AS po_no,
+       ISNULL(l.ShipToCode, h.ShipToCode) AS shipto,
+       h.U_Vechno AS vehicle,
+       l.ItemCode AS item_code, l.Dscription AS [desc], l.Quantity AS qty,
+       l.U_VSPLGRD AS grade,
+       CAST(l.FreeTxt AS nvarchar(400)) AS freetxt,
+       STUFF((SELECT DISTINCT ',' + LTRIM(RTRIM(b.U_CoilNo))
+              FROM IBT1 i JOIN OBTN b ON b.ItemCode = i.ItemCode AND b.DistNumber = i.BatchNum
+              WHERE i.BaseType = 13 AND i.BaseEntry = h.DocEntry AND i.BaseLinNum = l.LineNum
+                AND ISNULL(b.U_CoilNo,'') <> ''
+              FOR XML PATH('')), 1, 1, '') AS heat,
+       (SELECT TOP 1 b.U_VendName
+              FROM IBT1 i JOIN OBTN b ON b.ItemCode = i.ItemCode AND b.DistNumber = i.BatchNum
+              WHERE i.BaseType = 13 AND i.BaseEntry = h.DocEntry AND i.BaseLinNum = l.LineNum
+                AND ISNULL(b.U_VendName,'') <> '') AS make
+FROM OINV h
+JOIN INV1 l ON l.DocEntry = h.DocEntry
+WHERE h.CardCode = '$Card' AND h.CANCELED = 'N' AND h.DocDate >= '$From'
+ORDER BY h.DocDate, h.DocNum, l.LineNum
+"@
+
+try{
+  $conn=New-Object System.Data.SqlClient.SqlConnection $connStr; $conn.Open()
+  $cmd=$conn.CreateCommand(); $cmd.CommandText=$sql; $cmd.CommandTimeout=180
+  $da=New-Object System.Data.SqlClient.SqlDataAdapter $cmd
+  $dt=New-Object System.Data.DataTable; [void]$da.Fill($dt); $conn.Close()
+}catch{ Log ("ERROR SAP query: " + $_.Exception.Message); exit 1 }
+
+# materialise rows (a DataTable does not pipe as rows in PowerShell 5.1)
+$lines = New-Object System.Collections.ArrayList
+foreach($r in $dt.Rows){
+  $o=[ordered]@{}
+  foreach($c in $dt.Columns){ $v=$r[$c.ColumnName]; if($v -is [DBNull]){$v=$null}; $o[$c.ColumnName]=$v }
+  [void]$lines.Add([pscustomobject]$o)
+}
+Log ("SAP: " + $lines.Count + " AL invoice line(s) since " + $From)
+if(-not $lines.Count){ Log "Nothing to send."; exit 0 }
+
+$payload = @{ from = $From; lines = $lines }
+$json = $payload | ConvertTo-Json -Depth 5 -Compress
+$bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+try{
+  $resp = Invoke-RestMethod -Uri (($base.TrimEnd('/')) + '/api/alsales?fmt=sapsync') -Method Post `
+          -Headers @{ Authorization = 'Bearer ' + $ini.cron_secret } -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 60
+  Log ("Portal: " + ($resp | ConvertTo-Json -Compress))
+  Log "Done."
+}catch{ Log ("ERROR posting to portal: " + $_.Exception.Message); exit 1 }

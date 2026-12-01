@@ -17,9 +17,9 @@ const getSql = () => (sql = sql || neon(process.env.DATABASE_URL));
 
 // fields kept per sheet (anything else posted is dropped)
 export const FIELDS = {
-  vendors: ["sno", "code", "name", "area", "contact", "phone", "email", "status", "remarks"],
+  vendors: ["sno", "code", "name", "area", "contact", "phone", "email", "status", "remarks", "sap_names"],
   plan: ["date", "vendor", "size", "grade", "tonnage", "nos", "remarks", "planned", "actual"],
-  dispatch: ["vendor", "material", "item", "po_no", "po_date", "grade", "inv_date", "inv_no", "qty", "vehicle", "heat", "make", "remarks", "source"],
+  dispatch: ["vendor", "material", "item", "po_no", "po_date", "grade", "inv_date", "inv_no", "qty", "vehicle", "heat", "make", "remarks", "source", "sap_key", "sap_desc", "sap_shipto"],
   po: ["material", "item", "po_no", "po_date", "grade", "po_qty", "billed_adj", "short_close", "stock", "ctl_plan", "in_transit", "a0_30", "a31_60", "a60", "price", "remarks"],
   daily: ["date", "po_balance", "stock", "cutting_plan", "remarks"],
   complaints: ["sno", "date", "vendor", "inv_no", "inv_date", "description", "solution", "response", "status", "remarks", "closed_date"],
@@ -62,6 +62,12 @@ export default async function handler(req, res) {
   const fmt = (/[?&]fmt=([a-z]+)/.exec(url) || [])[1] || "";
   try {
     const db = getSql();
+    if (req.method === "POST" && fmt === "sapsync") {
+      if (!process.env.CRON_SECRET || (req.headers.authorization || "") !== "Bearer " + process.env.CRON_SECRET) return json(res, 401, { error: "unauthorized" });
+      await ensureAlMis(db);
+      const b = await readBody(req);
+      return json(res, 200, await sapSync(db, b));
+    }
     let who = "";
     if (authSecret()) {
       const u = await currentUser(req);
@@ -135,4 +141,71 @@ export default async function handler(req, res) {
   } catch (e) {
     return json(res, 500, { error: String(e && e.message || e) });
   }
+}
+
+// ======================= SAP feed (refresh_al_sales.ps1 -> POST ?fmt=sapsync) =======================
+// Every A/R invoice line billed to ASHOK LEYLAND LIMITED (7206270) since `from`. Rows that came from the
+// Excel import are history and are never touched; new invoices are added as source:'sap'. On later runs
+// SAP facts (qty, date, PO no, vehicle, heat, make) are refreshed, but vendor / material / item / grade /
+// remarks typed or corrected in the app are kept. A 'sap' row whose invoice disappeared (cancelled) is removed.
+const STOP = new Set(["PVT", "PRIVATE", "LTD", "LIMITED", "THE", "P", "CO", "AND", "INDIA"]);
+export const normV = s => String(s || "").toUpperCase().replace(/\(\s*\d{5,}\s*\)/g, " ").replace(/^U\d+\s*-\s*/, "")
+  .replace(/[^A-Z0-9 ]+/g, " ").split(/\s+/).filter(w => w && !STOP.has(w)).join(" ");
+const GRADE_MAP = { E250: "IS2062", E250BR: "IS2062", HSFQ550: "YS550", E550: "YS550", HSFQ450: "BSK46", E450: "BSK46", E350: "YS350", CR2: "CRD", CRD: "CRD" };
+function makeOf(v) { const s = String(v || "").toUpperCase(); if (!s) return "";
+  if (s.includes("NMDC")) return "NMDC"; if (s.includes("STEEL AUTHORITY") || s.includes("SAIL")) return "SAIL";
+  if (s.includes("JSW")) return "JSW"; if (s.includes("ARCELOR") || s.includes("AMNS") || s.includes("AM/NS")) return "AMNS"; if (s.includes("TATA")) return "TATA";
+  return s.split(/\s+/)[0]; }
+export async function sapSync(db, body) {
+  const lines = Array.isArray(body.lines) ? body.lines : [];
+  const from = String(body.from || "2026-04-01").slice(0, 10);
+  if (!lines.length) return { ok: true, note: "no lines" };
+  const all = await db`select id, sheet, data from al_mis_rows where sheet in ('dispatch','po','vendors')`;
+  const disp = all.filter(r => r.sheet === "dispatch"), po = all.filter(r => r.sheet === "po").map(r => r.data), ven = all.filter(r => r.sheet === "vendors").map(r => r.data);
+  const byKey = {}, histInv = {};
+  for (const r of disp) { if (r.data.sap_key) byKey[r.data.sap_key] = r; else if (r.data.inv_no) (histInv[String(r.data.inv_no).trim()] = histInv[String(r.data.inv_no).trim()] || []).push(r.data); }
+  // ---- ship-to -> vendor name: learn from the Excel history (same invoice in both), then master aliases / code / name
+  const learned = {};
+  for (const l of lines) { const h = histInv[String(l.inv_no)]; if (h && h[0].vendor) { const k = normV(l.shipto); (learned[k] = learned[k] || {})[h[0].vendor] = ((learned[k] || {})[h[0].vendor] || 0) + 1; } }
+  const vendorFor = ship => {
+    const k = normV(ship);
+    for (const v of ven) for (const a of String(v.sap_names || "").split(/[,;\n]+/)) if (a.trim() && normV(a) === k) return v.name;
+    if (learned[k]) return Object.entries(learned[k]).sort((a, b) => b[1] - a[1])[0][0];
+    const code = (/\((\d{5,})\)/.exec(ship || "") || [])[1];
+    if (code) { const v = ven.find(v => String(v.code || "").includes(code)); if (v) return v.name; }
+    const exact = ven.filter(v => normV(v.name) === k); if (exact.length === 1) return exact[0].name;
+    const pre = ven.filter(v => { const n = normV(v.name); return n && (n.startsWith(k) || k.startsWith(n)); }); if (pre.length === 1) return pre[0].name;
+    return String(ship || "").replace(/\(\s*\d{5,}\s*\)/, "").trim();
+  };
+  // ---- material -> AL item text / grade / PO date
+  const poBy = {}; for (const p of po) poBy[String(p.material || "").toUpperCase() + "|" + String(p.po_no || "").trim()] = p;
+  const lastBy = {}; for (const r of disp) if (r.data.material) lastBy[String(r.data.material).toUpperCase()] = r.data;
+  const out = { added: 0, updated: 0, removed: 0, skipped_history: 0 };
+  const seen = new Set();
+  for (const l of lines) {
+    const key = String(l.entry) + "-" + String(l.line); seen.add(key);
+    const material = ((/R\d{7}/i.exec(l.freetxt || "") || [])[0] || "").toUpperCase();
+    const poNo = String(l.po_no || "").trim();
+    const p = poBy[material + "|" + poNo], last = lastBy[material];
+    const g = String(l.grade || "").toUpperCase().replace(/\s+/g, "");
+    const fact = { inv_no: String(l.inv_no), inv_date: String(l.inv_date || "").slice(0, 10), po_no: poNo, qty: Number(l.qty) || 0,
+      vehicle: String(l.vehicle || "").replace(/\s+/g, "").toUpperCase(), heat: String(l.heat || "").replace(/\s+/g, ""), make: makeOf(l.make),
+      sap_desc: String(l.desc || ""), sap_shipto: String(l.shipto || "") };
+    const ex = byKey[key];
+    if (ex) {
+      const d = { ...ex.data, ...fact };
+      for (const [k, v] of Object.entries({ vendor: vendorFor(l.shipto), material, item: (p && p.item) || (last && last.item) || l.desc, grade: (p && p.grade) || (last && last.grade) || GRADE_MAP[g] || g, po_date: p ? p.po_date : "" }))
+        if (d[k] === undefined || d[k] === null || d[k] === "") d[k] = v;
+      if (JSON.stringify(d) !== JSON.stringify(ex.data)) { await db`update al_mis_rows set data=${JSON.stringify(d)}::jsonb, updated_at=now(), updated_by='sap' where id=${ex.id}`; out.updated++; }
+      continue;
+    }
+    if (histInv[fact.inv_no]) { out.skipped_history++; continue; }
+    const d = { vendor: vendorFor(l.shipto), material, item: (p && p.item) || (last && last.item) || l.desc, po_date: p ? p.po_date : "",
+      grade: (p && p.grade) || (last && last.grade) || GRADE_MAP[g] || g, ...fact, remarks: "", source: "sap", sap_key: key };
+    await db`insert into al_mis_rows (sheet,pos,data,updated_by) values ('dispatch', 900000, ${JSON.stringify(d)}::jsonb, 'sap')`;
+    out.added++;
+  }
+  for (const r of disp) if (r.data.source === "sap" && r.data.sap_key && !seen.has(r.data.sap_key) && String(r.data.inv_date || "") >= from) {
+    await db`delete from al_mis_rows where id=${r.id}`; out.removed++; }
+  return { ok: true, lines: lines.length, ...out };
 }
