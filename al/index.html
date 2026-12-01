@@ -70,6 +70,8 @@
   .trktbl .bsep{border-left:2px solid #cfd8e4}
   .trktbl td.coil{font-family:var(--mono);font-weight:700;background:#f7f9fc}
   .trktbl td:first-child{overflow:visible;text-overflow:clip}
+  .inchk{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;cursor:pointer}
+  .inchk input{cursor:pointer}
   .trktbl tr.blockstart td{border-top:2px solid #cdd6e2}
   .trktbl td.bal b{color:var(--accent,#1e63c7)}
   .trktbl td.bal.zero b{color:var(--gray);font-weight:400}
@@ -117,6 +119,7 @@
         <option value="old">Sort: Received ↑ (oldest)</option>
         <option value="aging">Sort: Aging ↓ (oldest first)</option>
       </select>
+      <label class="inchk"><input type="checkbox" id="inhouse2" checked onchange="drawStmt()"> In-house stock only</label>
       <span class="fcount" id="fcount2"></span>
     </div>
     <div id="stmtBody"></div>
@@ -312,7 +315,9 @@ function drawStmt(){
     recs.push({coilNo:(coil?coil.CoilNo:(g[0].CoilNo||'—')),recvDate,coilItem,grade,coilQty,prod,sales,producedTot,soldTot,balance,aging,status});
   });
 
+  const inhouse=$('inhouse2') ? $('inhouse2').checked : false;
   let list=recs.filter(rc=>{
+    if(inhouse && rc.balance<=0.01) return false;
     if(st && rc.status!==st) return false;
     if(q){ const hay=[rc.coilNo,rc.coilItem,rc.grade].concat(rc.prod.map(p=>p.ItemName)).concat(rc.sales.map(s=>s.Customer)).join(' ').toLowerCase();
       if(!hay.includes(q)) return false; }
@@ -327,16 +332,16 @@ function drawStmt(){
 
   const sum=(a,f)=>a.reduce((s,r)=>s+f(r),0);
   $('kpis2').innerHTML=`
-    <div class="kpi"><div class="lab">Coils tracked</div><div class="val">${recs.length}</div></div>
-    <div class="kpi"><div class="lab">Produced (MT)</div><div class="val">${fMT(sum(recs,r=>r.producedTot))}</div></div>
-    <div class="kpi"><div class="lab">Sold (MT)</div><div class="val">${fMT(sum(recs,r=>r.soldTot))}</div></div>
-    <div class="kpi"><div class="lab">Balance on-hand (MT)</div><div class="val">${fMT(sum(recs,r=>r.balance))}</div></div>`;
+    <div class="kpi"><div class="lab">${inhouse?'Coils in stock':'Coils tracked'}</div><div class="val">${list.length}</div></div>
+    <div class="kpi"><div class="lab">Produced (MT)</div><div class="val">${fMT(sum(list,r=>r.producedTot))}</div></div>
+    <div class="kpi"><div class="lab">Sold (MT)</div><div class="val">${fMT(sum(list,r=>r.soldTot))}</div></div>
+    <div class="kpi"><div class="lab">Balance on-hand (MT)</div><div class="val">${fMT(sum(list,r=>r.balance))}</div></div>`;
 
   let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl trktbl">`
-    +`<colgroup><col style="width:8%"><col style="width:6.5%"><col style="width:12%"><col style="width:6%">`
+    +`<colgroup><col style="width:8%"><col style="width:6.5%"><col style="width:11%"><col style="width:6%">`
     +`<col style="width:6.5%"><col style="width:12%"><col style="width:6%">`
-    +`<col style="width:6.5%"><col style="width:13%"><col style="width:6%">`
-    +`<col style="width:7%"><col style="width:4.5%"><col style="width:6%"></colgroup><thead>`
+    +`<col style="width:6.5%"><col style="width:12%"><col style="width:6%">`
+    +`<col style="width:7%"><col style="width:4.5%"><col style="width:8%"></colgroup><thead>`
     +`<tr class="grp"><th colspan="4">GRPO — coil received</th><th colspan="3" class="bsep">Production — cut to sheets / plates</th><th colspan="3" class="bsep">Sales</th>`
     +`<th rowspan="2" class="num bsep">Balance (MT)</th><th rowspan="2" class="num">Aging</th><th rowspan="2">Status</th></tr>`
     +`<tr><th class="coil">Coil No</th><th class="num">Date</th><th>Item</th><th class="num">Qty (MT)</th>`
