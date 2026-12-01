@@ -2664,7 +2664,7 @@ async function alStmtModel(){
     else status="Closed";
     recs.push({coilNo:(coil?coil.CoilNo:(gp[0].CoilNo||"-")),recvDate,coilItem,grade,coilQty,coilPcs,prodLines,saleLines,prodDate,salesDate,producedTot,soldTot,producedPcs,soldPcs,scrap,balance,balPcs,aging,status});
   });
-  const list=recs.filter(r=>r.balance>0.01).sort((a,b)=>String(b.recvDate).localeCompare(String(a.recvDate)));
+  const list=recs.filter(r=>r.balance>0.01).sort((a,b)=>String(a.recvDate||"9").localeCompare(String(b.recvDate||"9")));
   const T={coils:list.length, prodMt:list.reduce((s,r)=>s+r.producedTot,0), soldMt:list.reduce((s,r)=>s+r.soldTot,0), balMt:list.reduce((s,r)=>s+r.balance,0)};
   const asof=new Date().toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"});
   const dateDMY=new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"Asia/Kolkata"});
