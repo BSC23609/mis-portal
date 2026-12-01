@@ -61,6 +61,23 @@
   .bdg-cutsold{background:#d8edf4;color:#15697e}
   .bdg-sold{background:#eceff3;color:#475569}
   .bdg-closed{background:#f1f3f5;color:#8a94a0}
+  /* ---- per-coil tracker table ---- */
+  .trktbl{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12.5px}
+  .trktbl th,.trktbl td{padding:6px 10px;white-space:nowrap;border-bottom:1px solid var(--line,#eef1f5);text-align:left;vertical-align:top}
+  .trktbl th.num,.trktbl td.num{text-align:right}
+  .trktbl thead th{background:#f4f7fb;color:var(--ink);font-weight:700;border-bottom:1px solid #d7dde6}
+  .trktbl thead tr.grp th{background:#e8eef7;color:var(--accent,#1e63c7);text-transform:uppercase;letter-spacing:.03em;font-size:10.5px;text-align:center}
+  .trktbl .bsep{border-left:2px solid #cfd8e4}
+  .trktbl td.coil{font-family:var(--mono);font-weight:700;background:#f7f9fc}
+  .trktbl td:first-child{overflow:visible;text-overflow:clip}
+  .trktbl tr.blockstart td{border-top:2px solid #cdd6e2}
+  .trktbl td.bal b{color:var(--accent,#1e63c7)}
+  .trktbl td.bal.zero b{color:var(--gray);font-weight:400}
+  .trktbl td.cust{max-width:190px;overflow:hidden;text-overflow:ellipsis}
+  .trktbl td.it{max-width:190px;overflow:hidden;text-overflow:ellipsis}
+  .trktbl td.it .muted{overflow:hidden;text-overflow:ellipsis}
+  .trktbl tbody tr:hover td{background:#eef4fc}
+  .trktbl tbody tr:hover td.coil{background:#e6eef9}
 </style>
 </head><body>
 <div class="pw">
@@ -92,13 +109,13 @@
     <div id="errbox2"></div>
     <div class="kpis" id="kpis2"></div>
     <div class="filters">
-      <input type="search" id="q2" placeholder="Search coil no, item, grade…" oninput="drawStmt()"/>
+      <input type="search" id="q2" placeholder="Search coil no, item, customer…" oninput="drawStmt()"/>
       <select id="st2" onchange="drawStmt()"><option value="">All status</option></select>
-      <select id="cat2" onchange="drawStmt()"><option value="">All types</option><option value="coil">Coils</option><option value="plate">Plates</option><option value="sheet">Sheets</option></select>
       <select id="sort2" onchange="drawStmt()">
         <option value="coil">Sort: Coil no</option>
         <option value="recent">Sort: Received ↓ (newest)</option>
         <option value="old">Sort: Received ↑ (oldest)</option>
+        <option value="aging">Sort: Aging ↓ (oldest first)</option>
       </select>
       <span class="fcount" id="fcount2"></span>
     </div>
@@ -228,7 +245,7 @@ function draw(){
 function toggle(k){ if(EXPANDED.has(k))EXPANDED.delete(k); else EXPANDED.add(k); draw(); }
 
 /* ===================== Stock Statement (full-history coil traceability) ===================== */
-let STMT=[], STMT_LOADED=false;
+let STMT=[], STMT_LOADED=false, SALES=[], SALES_BY=new Map();
 const stKey=s=>(s||'').toUpperCase().trim();
 const badgeCls=s=>({'In Stock':'instock','Partly Used':'partly','Partly Sold':'partly','Cut':'cut','Consumed':'consumed','Cut + Sold':'cutsold','Sold':'sold','Closed':'closed'}[s]||'closed');
 
@@ -243,62 +260,115 @@ function switchView(v){
 
 async function loadStmt(){
   STMT_LOADED=true;
-  let txt='';
+  let txt='', stxt='';
   try{
     const r=await fetch(DATA_BASE+'/al_statement.csv?t='+Date.now());
     if(!r.ok) throw 0; txt=await r.text();
   }catch(e){ $('errbox2').innerHTML='<div class="err">No <b>al_statement.csv</b> published yet. Run the updated <code>refresh_al.ps1</code> on the SAP box to generate it, then reload.</div>'; return; }
   STMT=parseCSV(txt).map(r=>({...r, T:num(r.Thickness), W:num(r.Width), L:num(r.Length), Qty:num(r.Qty), OnHand:num(r.OnHand), Sold:num(r.SoldQty), Issued:num(r.IssuedQty)}));
-  const sts=[...new Set(STMT.map(r=>r.Status).filter(Boolean))];
-  $('st2').innerHTML='<option value="">All status</option>'+sts.map(s=>`<option>${esc(s)}</option>`).join('');
+  try{
+    const r2=await fetch(DATA_BASE+'/al_sales.csv?t='+Date.now());
+    if(r2.ok) stxt=await r2.text();
+  }catch(e){}
+  SALES = stxt ? parseCSV(stxt).map(r=>({...r, Qty:num(r.Qty)})) : [];
+  SALES_BY=new Map();
+  SALES.forEach(r=>{ const k=stKey(r.CoilNo); if(!SALES_BY.has(k)) SALES_BY.set(k,[]); SALES_BY.get(k).push(r); });
+  $('st2').innerHTML='<option value="">All status</option>'+['Coil in stock','In stock (cut)','Partly sold','Sold out','In stock','Closed'].map(s=>`<option>${esc(s)}</option>`).join('');
   drawStmt();
 }
 
+const fdmy=s=>{const m=String(s||'').slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}-${m[2]}-${m[1]}`:'';};
+const trkBadge=s=>({'Coil in stock':'instock','In stock (cut)':'cut','In stock':'instock','Partly sold':'partly','Sold out':'sold','Closed':'closed'}[s]||'closed');
+
 function drawStmt(){
   if(!STMT.length && !STMT_LOADED) return;
-  const q=$('q2').value.trim().toLowerCase(), st=$('st2').value, cat=$('cat2').value, sort=$('sort2').value;
-  const rows=STMT.filter(r=>{
-    if(st && r.Status!==st) return false;
-    if(cat && r.Cat!==cat) return false;
-    if(q && ![r.CoilNo,r.ItemName,r.ItemCode,r.Grade,r.BatchNum].some(v=>(v||'').toLowerCase().includes(q))) return false;
+  const q=$('q2').value.trim().toLowerCase(), st=$('st2').value, sort=$('sort2').value;
+
+  // group statement rows by coil, build one record per coil
+  const groups=new Map();
+  STMT.forEach(r=>{ const k=stKey(r.CoilNo)||('batch:'+r.BatchNum); if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(r); });
+  const recs=[];
+  groups.forEach((g,k)=>{
+    const coil=g.find(r=>r.Cat==='coil');
+    const prod=g.filter(r=>r.Cat!=='coil').sort((a,b)=>String(a.Date).localeCompare(String(b.Date)));
+    const sales=(SALES_BY.get(k)||[]).slice().sort((a,b)=>String(a.Date).localeCompare(String(b.Date)));
+    const recvDate=coil?coil.Date:(prod[0]?prod[0].Date:'');
+    const coilQty=coil?coil.Qty:0;
+    const coilItem=coil?coil.ItemName:(prod[0]?('cut from '+prod[0].CoilNo):'');
+    const grade=coil?coil.Grade:(prod[0]?prod[0].Grade:'');
+    const producedTot=prod.reduce((s,r)=>s+r.Qty,0);
+    const soldTot=sales.reduce((s,r)=>s+r.Qty,0);
+    const balance=g.reduce((s,r)=>s+r.OnHand,0);
+    const ag=ageDays(recvDate); const aging=(ag==null?-1:ag);
+    const e=0.01; let status;
+    if(producedTot<=e && coilQty>e && balance>e) status='Coil in stock';
+    else if(producedTot>e && balance<=e) status='Sold out';
+    else if(producedTot>e && soldTot>e && balance>e) status='Partly sold';
+    else if(producedTot>e && soldTot<=e) status='In stock (cut)';
+    else if(balance>e) status='In stock';
+    else status='Closed';
+    recs.push({coilNo:(coil?coil.CoilNo:(g[0].CoilNo||'—')),recvDate,coilItem,grade,coilQty,prod,sales,producedTot,soldTot,balance,aging,status});
+  });
+
+  let list=recs.filter(rc=>{
+    if(st && rc.status!==st) return false;
+    if(q){ const hay=[rc.coilNo,rc.coilItem,rc.grade].concat(rc.prod.map(p=>p.ItemName)).concat(rc.sales.map(s=>s.Customer)).join(' ').toLowerCase();
+      if(!hay.includes(q)) return false; }
     return true;
   });
-  const sum=(a,f)=>a.reduce((s,r)=>s+f(r),0);
-  const coils=STMT.filter(r=>r.Cat==='coil'), pieces=STMT.filter(r=>r.Cat!=='coil');
-  $('kpis2').innerHTML=`
-    <div class="kpi"><div class="lab">Coils tracked</div><div class="val">${coils.length}</div></div>
-    <div class="kpi"><div class="lab">Pieces (sheet/plate)</div><div class="val">${pieces.length}</div></div>
-    <div class="kpi"><div class="lab">On-hand (MT)</div><div class="val">${fMT(sum(STMT,r=>r.OnHand))}</div></div>
-    <div class="kpi"><div class="lab">Sold to date (MT)</div><div class="val">${fMT(sum(STMT,r=>r.Sold))}</div></div>`;
-
-  const groups=new Map();
-  rows.forEach(r=>{ const k=stKey(r.CoilNo)||('batch:'+r.BatchNum); if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(r); });
-  const dOf=g=>{ let d=''; g.forEach(r=>{ if(r.Date && (!d||r.Date>d)) d=r.Date; }); return d; };
-  const keys=[...groups.keys()].sort((a,b)=>{
-    if(sort==='recent') return String(dOf(groups.get(b))).localeCompare(String(dOf(groups.get(a))));
-    if(sort==='old') return String(dOf(groups.get(a))||'9').localeCompare(String(dOf(groups.get(b))||'9'));
-    return a.localeCompare(b);
+  list.sort((a,b)=>{
+    if(sort==='recent') return String(b.recvDate).localeCompare(String(a.recvDate));
+    if(sort==='old') return String(a.recvDate||'9').localeCompare(String(b.recvDate||'9'));
+    if(sort==='aging') return b.aging-a.aging;
+    return String(a.coilNo).localeCompare(String(b.coilNo));
   });
 
-  const fdmy=s=>{const m=String(s||'').slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}-${m[2]}-${m[1]}`:'';};
-  const fageN=s=>{const n=ageDays(s);return n==null?'':String(n);};
-  const balCell=v=>`<td class="num bal${v>0.0005?'':' zero'}">${fMT(v)}</td>`;
-  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl stmttbl"><colgroup><col class="s-coil"><col class="s-dt"><col class="s-age"><col class="s-item"><col class="s-thk"><col class="s-wid"><col class="s-len"><col class="s-grd"><col class="s-qty"><col class="s-pcs"><col class="s-bal"><col class="s-st"></colgroup><thead><tr><th class="coil">Coil No</th><th class="num">Date</th><th class="num">Aging</th><th>Item Description</th><th class="num">Thk</th><th class="num">Width</th><th class="num">Length</th><th>Grade</th><th class="num">Qty (MT)</th><th class="num">Pcs</th><th class="num">Balance (MT)</th><th>Status</th></tr></thead><tbody>`;
-  if(!keys.length){ h+=`<tr><td colspan="12"><div class="empty">No rows for this filter.</div></td></tr>`; }
-  keys.forEach(k=>{
-    const g=groups.get(k);
-    g.sort((a,b)=> ((a.Cat==='coil'?0:1)-(b.Cat==='coil'?0:1)) || String(a.Date).localeCompare(String(b.Date)));
-    const pcs=g.filter(r=>r.Cat!=='coil');
-    g.forEach((r,i)=>{
-      const cls=(r.Cat==='coil'?'coilrow':'piecerow')+(i===0?' groupstart':'');
-      const pcCell=r.Cat==='coil'?(pcs.length||'') : '1';
-      h+=`<tr class="${cls}"><td class="coil">${esc(r.CoilNo||'')}</td><td class="num">${fdmy(r.Date)}</td><td class="num">${fageN(r.Date)}</td><td class="item">${esc(r.ItemName)}<div class="muted">${esc(r.ItemCode)}${r.BatchNum?' · '+esc(r.BatchNum):''}</div></td><td class="num">${r.T||''}</td><td class="num">${r.W||''}</td><td class="num">${r.L||''}</td><td class="muted">${esc(r.Grade)}</td><td class="num"><b>${fMT(r.Qty)}</b></td><td class="num">${pcCell}</td>${balCell(r.OnHand)}<td><span class="bdg bdg-${badgeCls(r.Status)}">${esc(r.Status)}</span></td></tr>`;
-    });
+  const sum=(a,f)=>a.reduce((s,r)=>s+f(r),0);
+  $('kpis2').innerHTML=`
+    <div class="kpi"><div class="lab">Coils tracked</div><div class="val">${recs.length}</div></div>
+    <div class="kpi"><div class="lab">Produced (MT)</div><div class="val">${fMT(sum(recs,r=>r.producedTot))}</div></div>
+    <div class="kpi"><div class="lab">Sold (MT)</div><div class="val">${fMT(sum(recs,r=>r.soldTot))}</div></div>
+    <div class="kpi"><div class="lab">Balance on-hand (MT)</div><div class="val">${fMT(sum(recs,r=>r.balance))}</div></div>`;
+
+  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl trktbl">`
+    +`<colgroup><col style="width:8%"><col style="width:6.5%"><col style="width:12%"><col style="width:6%">`
+    +`<col style="width:6.5%"><col style="width:12%"><col style="width:6%">`
+    +`<col style="width:6.5%"><col style="width:13%"><col style="width:6%">`
+    +`<col style="width:7%"><col style="width:4.5%"><col style="width:6%"></colgroup><thead>`
+    +`<tr class="grp"><th colspan="4">GRPO — coil received</th><th colspan="3" class="bsep">Production — cut to sheets / plates</th><th colspan="3" class="bsep">Sales</th>`
+    +`<th rowspan="2" class="num bsep">Balance (MT)</th><th rowspan="2" class="num">Aging</th><th rowspan="2">Status</th></tr>`
+    +`<tr><th class="coil">Coil No</th><th class="num">Date</th><th>Item</th><th class="num">Qty (MT)</th>`
+    +`<th class="num bsep">Date</th><th>Cut item</th><th class="num">Qty (MT)</th>`
+    +`<th class="num bsep">Date</th><th>Customer</th><th class="num">Qty (MT)</th></tr></thead><tbody>`;
+  if(!list.length){ h+=`<tr><td colspan="13"><div class="empty">No coils for this filter.</div></td></tr>`; }
+  list.forEach(rc=>{
+    const bh=Math.max(rc.prod.length, rc.sales.length, 1);
+    for(let i=0;i<bh;i++){
+      h+='<tr'+(i===0?' class="blockstart"':'')+'>';
+      if(i===0){
+        h+=`<td class="coil" rowspan="${bh}">${esc(rc.coilNo)}</td>`
+         + `<td class="num" rowspan="${bh}">${fdmy(rc.recvDate)}</td>`
+         + `<td class="it" rowspan="${bh}" title="${esc(rc.coilItem)}">${esc(rc.coilItem)}<div class="muted">${esc(rc.grade)}</div></td>`
+         + `<td class="num" rowspan="${bh}"><b>${rc.coilQty?fMT(rc.coilQty):'—'}</b></td>`;
+      }
+      if(i<rc.prod.length){ const p=rc.prod[i];
+        h+=`<td class="num bsep">${fdmy(p.Date)}</td><td class="it" title="${esc(p.ItemName)}">${esc(p.ItemName)}</td><td class="num">${fMT(p.Qty)}</td>`;
+      } else { h+=`<td class="bsep"></td><td></td><td></td>`; }
+      if(i<rc.sales.length){ const s=rc.sales[i];
+        h+=`<td class="num bsep">${fdmy(s.Date)}</td><td class="cust">${esc(s.Customer)}</td><td class="num">${fMT(s.Qty)}</td>`;
+      } else { h+=`<td class="bsep"></td><td></td><td></td>`; }
+      if(i===0){
+        h+=`<td class="num bal bsep${rc.balance>0.0005?'':' zero'}" rowspan="${bh}"><b>${fMT(rc.balance)}</b></td>`
+         + `<td class="num" rowspan="${bh}">${rc.aging>=0?rc.aging:''}</td>`
+         + `<td rowspan="${bh}"><span class="bdg bdg-${trkBadge(rc.status)}">${esc(rc.status)}</span></td>`;
+      }
+      h+='</tr>';
+    }
   });
   h+=`</tbody></table></div></div>`;
   $('stmtBody').innerHTML=h;
-  $('fcount2').textContent=`${rows.length} rows · ${keys.length} coils`;
-  $('foot2').textContent='Full-history coil statement from SAP batch movements. Each coil shows the sheets/plates cut from it, tracked through received → cut → sold.';
+  $('fcount2').textContent=`${list.length} coils · ${SALES.length} sale lines`;
+  $('foot2').textContent='Each coil tracked from GRPO (received) → production (cut to sheets/plates) → sales, with balance and aging updated automatically on every feed run. Coil→production link uses the SAP source-coil field.';
 }
 
 load();
