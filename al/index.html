@@ -78,7 +78,7 @@
   .trktbl td.bal b{color:var(--accent,#1e63c7)}
   .trktbl td.bal.zero b{color:var(--gray);font-weight:400}
   .trktbl td.cust{max-width:190px;overflow:hidden;text-overflow:ellipsis}
-  .trktbl td.it{max-width:190px;overflow:hidden;text-overflow:ellipsis}
+  .trktbl td.it{max-width:260px;overflow:hidden;text-overflow:ellipsis}
   .trktbl td.it .muted{overflow:hidden;text-overflow:ellipsis}
   .trktbl tbody tr:hover td{background:#eef4fc}
   .trktbl tbody tr:hover td.coil{background:#e6eef9}
@@ -358,8 +358,8 @@ function drawStmt(){
     <div class="kpi"><div class="lab">Sold (MT)</div><div class="val">${fMT(sum(list,r=>r.soldTot))}</div></div>
     <div class="kpi"><div class="lab">Balance on-hand (MT)</div><div class="val">${fMT(sum(list,r=>r.balance))}</div></div>`;
 
-  const gcol=`<col style="width:94px"><col style="width:120px"><col style="width:150px"><col style="width:112px"><col style="width:66px"><col style="width:42px">`;
-  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl trktbl" style="min-width:2016px;table-layout:fixed">`
+  const gcol=`<col style="width:104px"><col style="width:140px"><col style="width:236px"><col style="width:122px"><col style="width:68px"><col style="width:42px">`;
+  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl trktbl" style="min-width:2400px;table-layout:fixed">`
     +`<colgroup>${gcol}${gcol}${gcol}<col style="width:66px"><col style="width:42px"><col style="width:46px"><col style="width:100px"></colgroup><thead>`
     +`<tr class="grp"><th colspan="6">GRPO — coil received</th><th colspan="6" class="bsep">Production — cut to sheets / plates</th><th colspan="6" class="bsep">Sales</th><th colspan="2" class="bsep">Balance</th><th rowspan="2" class="num bsep">Aging</th><th rowspan="2" class="bsep">Status</th></tr>`
     +`<tr>`
