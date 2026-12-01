@@ -674,7 +674,7 @@ function recipientEmails(recips, flag){
 // Report-image cache. renderAndCachePng() builds the PNG and stores it; cachedPng() serves the stored
 // copy when it is fresh (default 5 min) and otherwise rebuilds. Priming the cache right before a
 // WhatsApp send makes Meta's image fetch instant, so the message is never dropped for a slow render.
-const PNG_BUILDERS = { stock: () => buildWheelsStockPng(), production: () => buildWheelsProdPng(), daily: () => buildDailyStockPng(), plan: () => buildWheelsPlanPng(), al: () => buildAlStockPng() };
+const PNG_BUILDERS = { stock: () => buildWheelsStockPng(), production: () => buildWheelsProdPng(), daily: () => buildDailyStockPng(), plan: () => buildWheelsPlanPng(), al: () => buildAlStockPng(), alstmt: () => buildAlStmtPng() };
 async function renderAndCachePng(name){
   const png = await PNG_BUILDERS[name]();
   const b64 = png.toString("base64");
@@ -1011,7 +1011,7 @@ async function handlerWheels(req, res){
     await ensureWheelsTable();
     // GET /api/wheels?fmt=pdf  ->  the statement as a PDF (same data/structure as the email).
     // Public, no-auth: this is the URL WATI fetches for the WhatsApp document template.
-    const fmt = (req.query && req.query.fmt) || ((/[?&]fmt=(pdf|xlsx|stockpng|prodpdf|prodpng|dailypng|planpng|planpdf|plancron|jwcron|planupdate|wadiag|sendlog|amcron|alpng|alcron)\b/.exec(req.url || "")) || [])[1] || "";
+    const fmt = (req.query && req.query.fmt) || ((/[?&]fmt=(pdf|xlsx|stockpng|prodpdf|prodpng|dailypng|planpng|planpdf|plancron|jwcron|planupdate|wadiag|sendlog|amcron|alpng|stmtpng|alcron)\b/.exec(req.url || "")) || [])[1] || "";
     if (req.method === "GET" && fmt === "pdf"){
       const pdf = await buildWheelsPdf();
       res.setHeader("Content-Type", "application/pdf");
@@ -1032,6 +1032,15 @@ async function handlerWheels(req, res){
       res.setHeader("Content-Disposition", 'inline; filename="BSC_AshokLeyland_Stock_' + new Date().toISOString().slice(0,10).replace(/-/g,"") + '.png"');
       // no-store so the plain /al-stock.png URL (used by WATI's template sample) is never held
       // by Vercel's edge, the browser, or Meta — every fetch gets the current render.
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+      res.setHeader("CDN-Cache-Control", "no-store");
+      res.setHeader("Vercel-CDN-Cache-Control", "no-store");
+      return res.status(200).end(png);
+    }
+    if (req.method === "GET" && fmt === "stmtpng"){
+      const png = await cachedPng("alstmt", 60);
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("Content-Disposition", 'inline; filename="BSC_AshokLeyland_Statement_' + new Date().toISOString().slice(0,10).replace(/-/g,"") + '.png"');
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       res.setHeader("CDN-Cache-Control", "no-store");
       res.setHeader("Vercel-CDN-Cache-Control", "no-store");
@@ -1606,6 +1615,33 @@ async function handlerWheels(req, res){
         const html = `<p>Dear Team,</p><p>Ashok Leyland daily stock at Bharat Steel (Chennai):</p><img src="cid:alimg" style="max-width:100%;border:1px solid #d0d7dd"/><p>Bharat Steel (Chennai) Pvt. Ltd.</p>`;
         const attach = { name:"BSC_AshokLeyland_Stock_"+stamp+".png", b64:png, contentType:"image/png", cid:"alimg" };
         await sendWheelsMail(to, [], html, (body.test_to?"[TEST] ":"")+"BSC — Ashok Leyland Stock Report — "+new Date().toLocaleDateString("en-IN"), attach);
+        return json(res, 200, { ok:true, sent_to:to });
+      }
+      // Ashok Leyland STOCK STATEMENT WhatsApp — test send (reuses the AL image template)
+      if (body.al_stmt_whatsapp_test) {
+        const tmpl = process.env.AL_WA_TEMPLATE;
+        if (!tmpl) return json(res, 200, { ok: true, skipped: "AL_WA_TEMPLATE not set on server" });
+        if (!watiBase() || !watiKey()) return json(res, 200, { ok: true, skipped: "WATI not configured on server (need WATI_API_URL + token)" });
+        let num = String(body.al_wa_test_to || "").trim();
+        if (!num) { const recips = await wheelsRecipients(); num = recipientMobiles(recips, "al_wa")[0] || ""; }
+        if (!num) return json(res, 200, { ok: true, skipped: "no test number (enter one or tick an Ashok Leyland WhatsApp recipient first)" });
+        const base = (process.env.PUBLIC_URL || `https://${req.headers.host}`).replace(/\/$/, "");
+        const url = base + "/al-statement-" + Date.now() + ".png";
+        await renderAndCachePng("alstmt").catch(()=>{});
+        const sent = [];
+        try { const r = await send(num, tmpl, [{ name: "report", value: url }, { name: "1", value: waToday() }]); sent.push({ num, ...(r || { ok: true }) }); } catch (e) { sent.push({ num, error: String(e.message || e) }); }
+        return json(res, 200, { ok: true, url, template: tmpl, sent });
+      }
+      // Ashok Leyland STOCK STATEMENT email — test send
+      if (body.al_stmt_mail_test) {
+        const recips = await wheelsRecipients();
+        const to = body.test_to ? [String(body.test_to)] : recipientEmails(recips, "al_email");
+        if (!to.length) return json(res, 400, { error: "no recipient (enter one or tick an Ashok Leyland email recipient first)" });
+        const stamp = new Date().toISOString().slice(0,10).replace(/-/g,"");
+        const png = (await buildAlStmtPng()).toString("base64");
+        const html = `<p>Dear Team,</p><p>Ashok Leyland in-house stock statement (received → produced → sold → balance):</p><img src="cid:alstmtimg" style="max-width:100%;border:1px solid #d0d7dd"/><p>Bharat Steel (Chennai) Pvt. Ltd.</p>`;
+        const attach = { name:"BSC_AshokLeyland_Statement_"+stamp+".png", b64:png, contentType:"image/png", cid:"alstmtimg" };
+        await sendWheelsMail(to, [], html, (body.test_to?"[TEST] ":"")+"BSC — Ashok Leyland Stock Statement — "+new Date().toLocaleDateString("en-IN"), attach);
         return json(res, 200, { ok:true, sent_to:to });
       }
       // update only the keys provided (settings save and WIP save are separate posts)
@@ -2579,6 +2615,98 @@ async function buildAlStockPng(){
   const ff=prodFontFiles();
   const svg=alStockSvg(await alStockModel());
   const r=new Resvg(svg, { fitTo:{ mode:"zoom", value:2.5 }, font:{ fontFiles:ff, loadSystemFonts: ff.length===0, defaultFontFamily:"DejaVu Sans" }, background:"#ffffff" });
+  return Buffer.from(r.render().asPng());
+}
+
+// ===== Ashok Leyland STOCK STATEMENT image (in-house coils: received -> produced -> sold -> balance) =====
+async function alStmtModel(){
+  const DATA_BASE = process.env.DATA_BASE || "https://raw.githubusercontent.com/BSC23609/bsc-stock-data/main";
+  const g = u => fetch(DATA_BASE+"/"+u+"?t="+Date.now()).then(r=>r.ok?r.text():"").catch(()=>"");
+  const [stmtTxt, salesTxt] = await Promise.all([g("al_statement.csv"), g("al_sales.csv")]);
+  const STMT = parseCsvSrv(stmtTxt), SALES = parseCsvSrv(salesTxt);
+  const num=v=>parseFloat(v)||0;
+  const key=s=>(s||"").toUpperCase().trim();
+  const ageDaysSrv = s => { const m=String(s||"").slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/); if(!m) return null; const t=new Date(); const n=Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+m[1],+m[2]-1,+m[3]))/86400000); return n>=0?n:null; };
+  const pcsOf=(name,qty)=>{const m=String(name||"").match(/(\d+(?:\.\d+)?)X(\d+)X(\d+)/i);if(!m)return null;const per=(+m[1])*(+m[2])*(+m[3])*7.85e-9;return per>0?Math.round(qty/per):null;};
+  const seen=new Set();
+  const sal=SALES.filter(r=>{const k=[r.DocNum,r.BatchNum,r.ItemCode,r.Qty,r.Date].join("|");if(seen.has(k))return false;seen.add(k);return true;});
+  const salesBy=new Map(); sal.forEach(r=>{const k=key(r.CoilNo);if(!salesBy.has(k))salesBy.set(k,[]);salesBy.get(k).push(r);});
+  const groups=new Map(); STMT.forEach(r=>{const k=key(r.CoilNo)||("batch:"+r.BatchNum);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);});
+  const recs=[];
+  groups.forEach((gp,k)=>{
+    const coil=gp.find(r=>r.Cat==="coil");
+    const prod=gp.filter(r=>r.Cat!=="coil");
+    const sales=salesBy.get(k)||[];
+    const recvDate=coil?coil.Date:(prod[0]?prod[0].Date:"");
+    const coilQty=coil?num(coil.Qty):0;
+    const coilItem=coil?coil.ItemName:(prod[0]?("cut from "+prod[0].CoilNo):"");
+    const producedTot=prod.reduce((s,r)=>s+num(r.Qty),0);
+    const soldTot=sales.reduce((s,r)=>s+num(r.Qty),0);
+    const producedPcs=prod.reduce((s,r)=>s+(pcsOf(r.ItemName,num(r.Qty))||0),0);
+    const soldPcs=sales.reduce((s,r)=>s+(pcsOf(r.ItemName,num(r.Qty))||0),0);
+    const coilIssued=gp.filter(r=>r.Cat==="coil").reduce((s,r)=>s+num(r.IssuedQty),0);
+    let scrap=coilIssued-producedTot; if(!(scrap>0.02&&coilIssued>0&&scrap<=0.10*coilIssued))scrap=0;
+    const balance=gp.reduce((s,r)=>s+num(r.OnHand),0);
+    const balPcs=gp.reduce((s,r)=>s+(r.Cat==="coil"?(num(r.OnHand)>0.01?1:0):(pcsOf(r.ItemName,num(r.OnHand))||0)),0);
+    const ag=ageDaysSrv(recvDate); const aging=(ag==null?-1:ag);
+    const e=0.01; let status;
+    if(producedTot<=e&&coilQty>e&&balance>e)status="Coil in stock";
+    else if(producedTot>e&&balance<=e)status="Sold out";
+    else if(producedTot>e&&soldTot>e&&balance>e)status="Partly sold";
+    else if(producedTot>e&&soldTot<=e)status="In stock (cut)";
+    else if(balance>e)status="In stock";
+    else status="Closed";
+    recs.push({coilNo:(coil?coil.CoilNo:(gp[0].CoilNo||"-")),recvDate,coilItem,coilQty,producedTot,soldTot,producedPcs,soldPcs,scrap,balance,balPcs,aging,status});
+  });
+  const list=recs.filter(r=>r.balance>0.01).sort((a,b)=>String(b.recvDate).localeCompare(String(a.recvDate)));
+  const T={coils:list.length, prodMt:list.reduce((s,r)=>s+r.producedTot,0), soldMt:list.reduce((s,r)=>s+r.soldTot,0), balMt:list.reduce((s,r)=>s+r.balance,0)};
+  const asof=new Date().toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"});
+  const dateDMY=new Date().toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"Asia/Kolkata"});
+  return {list,T,asof,dateDMY};
+}
+function alStmtSvg(M){
+  const els=[];
+  const rect=(x,yy,w,h,f)=>els.push(`<rect x="${x}" y="${yy}" width="${w}" height="${h}" fill="${f}"/>`);
+  const txt=(x,yy,s,o={})=>els.push(`<text x="${x}" y="${yy}" font-family="DejaVu Sans" font-size="${o.size||9}"${o.bold?' font-weight="bold"':''} fill="${o.fill||'#222'}" text-anchor="${o.anchor||'start'}">${esc2(s)}</text>`);
+  const GC="#c4d0da";
+  const fdmy2=s=>{const m=String(s||"").slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?(m[3]+"-"+m[2]+"-"+m[1]):"";};
+  const cut=(s,n)=>{s=String(s||"");return s.length>n?s.slice(0,n-1)+"…":s;};
+  const cols=[
+    {t:"Coil No",w:148,align:"l"},{t:"Date",w:85,align:"l"},{t:"Item",w:200,align:"l"},{t:"Recv MT",w:76,align:"r"},
+    {t:"Prod Pcs",w:60,align:"r"},{t:"Prod MT",w:76,align:"r"},{t:"Scrap MT",w:70,align:"r"},
+    {t:"Sold Pcs",w:60,align:"r"},{t:"Sold MT",w:76,align:"r"},
+    {t:"Bal Pcs",w:60,align:"r"},{t:"Bal MT",w:76,align:"r"},{t:"Aging",w:54,align:"r"},{t:"Status",w:110,align:"l"},
+  ];
+  let x=16; cols.forEach(c=>{c.x=x;x+=c.w;}); const tw=x-16; const W=tw+32;
+  const put=(c,yy,s,o)=>{ if(c.align==="r") txt(c.x+c.w-6,yy,s,{...o,anchor:"end"}); else txt(c.x+6,yy,s,o); };
+  rect(0,0,W,36,"#2f9fe0"); txt(W/2,24,"ASHOK LEYLAND — STOCK STATEMENT (IN-HOUSE)",{size:17,bold:true,fill:"#ffffff",anchor:"middle"});
+  let y=50;
+  rect(16,y,210,27,"#ffe08a"); txt(121,y+18,"As on "+M.dateDMY,{size:13,bold:true,fill:"#5a4500",anchor:"middle"});
+  txt(W-16,y+18,M.T.coils+" coils · Balance "+f3IN(M.T.balMt)+" MT",{size:13,bold:true,fill:"#0e2a47",anchor:"end"}); y+=38;
+  const hH=26; rect(16,y,tw,hH,"#dbeaf5"); cols.forEach(c=>put(c,y+17,c.t,{size:11,bold:true,fill:"#1a2a3a"}));
+  const gridTop=y; y+=hH; const rowYs=[gridTop,y]; const rH=22;
+  if(!M.list.length){ txt(22,y+15,"No in-house stock.",{size:11,fill:"#888"}); y+=rH; rowYs.push(y); }
+  M.list.forEach((r,ri)=>{
+    if(ri%2) rect(16,y,tw,rH,"#f7fafc");
+    const v=[cut(r.coilNo,20), fdmy2(r.recvDate), cut(r.coilItem,27), (r.coilQty?f3IN(r.coilQty):"—"),
+      (r.producedPcs||""), (r.producedTot?f3IN(r.producedTot):""),
+      (r.scrap>0.0005?f3IN(r.scrap):""), (r.soldPcs||""), (r.soldTot?f3IN(r.soldTot):""),
+      (r.balPcs||""), f3IN(r.balance), (r.aging>=0?String(r.aging):""), r.status];
+    cols.forEach((c,ci)=>put(c,y+15,v[ci]==null?"":String(v[ci]),{size:10.5,fill:"#1a2233"}));
+    y+=rH; rowYs.push(y);
+  });
+  rowYs.forEach(yy=>rect(16,yy,tw,1,GC));
+  cols.forEach(c=>rect(c.x,gridTop,1,y-gridTop,GC)); rect(16+tw,gridTop,1,y-gridTop,GC);
+  els.push(`<rect x="16" y="${gridTop}" width="${tw}" height="${y-gridTop}" fill="none" stroke="#9fb3c4" stroke-width="1"/>`);
+  const H=y+26;
+  txt(16,H-9,"Computer-generated · Bharat Steel (Chennai) Pvt. Ltd. · In-house coils: received → produced (+scrap) → sold → balance.  As on "+M.asof,{size:8.5,fill:"#999"});
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#ffffff"/>${els.join("")}</svg>`;
+}
+async function buildAlStmtPng(){
+  let Resvg; try{ Resvg=(await import("@resvg/resvg-js")).Resvg; }catch(e){ throw new Error("resvg-js not available on server: "+e.message); }
+  const ff=prodFontFiles();
+  const svg=alStmtSvg(await alStmtModel());
+  const r=new Resvg(svg, { fitTo:{ mode:"zoom", value:2 }, font:{ fontFiles:ff, loadSystemFonts: ff.length===0, defaultFontFamily:"DejaVu Sans" }, background:"#ffffff" });
   return Buffer.from(r.render().asPng());
 }
 async function sendWheelsMail(to, cc, html, subject, attach){

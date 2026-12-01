@@ -42,6 +42,14 @@
       "destination": "/api/index?route=wheels&fmt=alpng"
     },
     {
+      "source": "/al-statement.png",
+      "destination": "/api/index?route=wheels&fmt=stmtpng"
+    },
+    {
+      "source": "/al-statement-:v(\\d+).png",
+      "destination": "/api/index?route=wheels&fmt=stmtpng"
+    },
+    {
       "source": "/api/al-cron",
       "destination": "/api/index?route=wheels&fmt=alcron"
     },
