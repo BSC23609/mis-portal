@@ -8,8 +8,10 @@
 // build 2026-11-14d — "Send now" per report (send_now) -> WhatsApp to all ticked recipients, + recipients-table buttons (marker: BUILD-1114D)
 // build 2026-11-14e — Send now sends BOTH email + WhatsApp, stamped current date&time (marker: BUILD-1114E)
 
+// build 2026-12-01a — AL Sales MIS 3-graph Dashboard report: /al-mis.png, email+WhatsApp, settings column, tests (marker: ALMIS-1201A)
 // lib/db.js
 import { neon } from "@neondatabase/serverless";
+import { loadAll as almisLoad, buildModel as almisModel, chartsSvg as almisSvg, ensureAlMis } from "./_almis.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -648,6 +650,9 @@ async function ensureWheelsTable(){
   // Ashok Leyland daily stock report (10:20am) columns.
   await sql`alter table wheels_recipients add column if not exists al_email boolean default false`;
   await sql`alter table wheels_recipients add column if not exists al_wa boolean default false`;
+  // AL Sales MIS (3-graph Dashboard report) columns.
+  await sql`alter table wheels_recipients add column if not exists almis_email boolean default false`;
+  await sql`alter table wheels_recipients add column if not exists almis_wa boolean default false`;
   // Short-lived cache of the rendered report PNGs, so WhatsApp/Meta fetches an already-built image
   // instead of waiting on a slow live render (which caused silently-dropped sends that still logged "ok").
   await sql`create table if not exists wheels_img_cache ( name text primary key, png_b64 text, ts timestamptz default now() )`;
@@ -656,7 +661,7 @@ async function ensureWheelsTable(){
 }
 // All recipients as plain objects (for the settings UI, the scripts, and the WhatsApp routes).
 async function wheelsRecipients(){
-  try { return (await sql`select id,name,grp,email,mobile,jw_email,jw_wa,ds_email,ds_wa,dp_email,dp_wa,pp_email,pp_wa,jw_eve_email,jw_eve_wa,al_email,al_wa from wheels_recipients order by id`).map(r=>({...r})); }
+  try { return (await sql`select id,name,grp,email,mobile,jw_email,jw_wa,ds_email,ds_wa,dp_email,dp_wa,pp_email,pp_wa,jw_eve_email,jw_eve_wa,al_email,al_wa,almis_email,almis_wa from wheels_recipients order by id`).map(r=>({...r})); }
   catch(e){ return []; }
 }
 // Distinct WhatsApp numbers of everyone subscribed to a report's WhatsApp channel. flag: 'jw_wa'|'ds_wa'|'dp_wa'
@@ -674,7 +679,7 @@ function recipientEmails(recips, flag){
 // Report-image cache. renderAndCachePng() builds the PNG and stores it; cachedPng() serves the stored
 // copy when it is fresh (default 5 min) and otherwise rebuilds. Priming the cache right before a
 // WhatsApp send makes Meta's image fetch instant, so the message is never dropped for a slow render.
-const PNG_BUILDERS = { stock: () => buildWheelsStockPng(), production: () => buildWheelsProdPng(), daily: () => buildDailyStockPng(), plan: () => buildWheelsPlanPng(), al: () => buildAlStockPng(), alstmt: () => buildAlStmtPng() };
+const PNG_BUILDERS = { stock: () => buildWheelsStockPng(), production: () => buildWheelsProdPng(), daily: () => buildDailyStockPng(), plan: () => buildWheelsPlanPng(), al: () => buildAlStockPng(), alstmt: () => buildAlStmtPng(), almis: () => buildAlMisPng() };
 async function renderAndCachePng(name){
   const png = await PNG_BUILDERS[name]();
   const b64 = png.toString("base64");
@@ -1005,13 +1010,75 @@ async function alSendWa(req){
   await logSend({ report:'al_stock', channel:'whatsapp', ...waSummary(sent, nameByMobile(recips)) });
   return { ok:true, sent };
 }
+// ===== AL Sales MIS — 3-graph Dashboard report (email inline image + WhatsApp image template) =====
+// WhatsApp template: ALMIS_WA_TEMPLATE (image header "report" + body {{1}} = date); falls back to the
+// approved AL_WA_TEMPLATE until a dedicated one is approved.
+async function buildAlMisPng(){
+  let Resvg; try{ Resvg=(await import("@resvg/resvg-js")).Resvg; }catch(e){ throw new Error("resvg-js not available on server: "+e.message); }
+  const ff=prodFontFiles();
+  const M=almisModel(await almisLoad(sql));
+  const r=new Resvg(almisSvg(M), { fitTo:{ mode:"zoom", value:1.6 }, font:{ fontFiles:ff, loadSystemFonts: ff.length===0, defaultFontFamily:"DejaVu Sans" }, background:"#ffffff" });
+  return Buffer.from(r.render().asPng());
+}
+function almisTemplates(){ const a=process.env.ALMIS_WA_TEMPLATE, b=process.env.AL_WA_TEMPLATE; return [a,b].filter((x,i,arr)=>x && arr.indexOf(x)===i); }
+async function almisMail(to, label){
+  const stamp=new Date().toISOString().slice(0,10).replace(/-/g,"");
+  const png=(await buildAlMisPng()).toString("base64");
+  const html=`<p>Dear Team,</p><p>Ashok Leyland sales dashboard${label?(" as on <b>"+label+"</b>"):""} — Trend, Daily Cumulative Sales and Fiscal Year graphs:</p><img src="cid:almisimg" style="max-width:100%;border:1px solid #d0d7dd"/><p>Bharat Steel (Chennai) Pvt. Ltd.</p>`;
+  await sendWheelsMail(to, [], html, "BSC — Ashok Leyland Sales Dashboard — "+(label||new Date().toLocaleDateString("en-IN")), { name:"BSC_AshokLeyland_Dashboard_"+stamp+".png", b64:png, contentType:"image/png", cid:"almisimg" });
+}
+// send the image template to one number, trying ALMIS_WA_TEMPLATE first then AL_WA_TEMPLATE
+async function almisWaOne(num, url, label, retry){
+  const tmpls=almisTemplates(); if(!tmpls.length) throw Object.assign(new Error("ALMIS_WA_TEMPLATE / AL_WA_TEMPLATE not set"),{noRetry:true});
+  let lastErr=null;
+  for(const t of tmpls){
+    try{ const r = retry ? await sendRetry(num,t,[{name:"report",value:url},{name:"1",value:label}]) : await send(num,t,[{name:"report",value:url},{name:"1",value:label}]); return { ...(r||{ok:true}), template:t }; }
+    catch(e){ lastErr=e; if(e && e.paused) throw e; }
+  }
+  throw lastErr;
+}
+// keep today's PO balance in the Dashboard history (the workbook typed it daily) — only fills a blank
+async function almisSnapshot(){
+  try{
+    await ensureAlMis(sql);
+    const M=almisModel(await almisLoad(sql));
+    const ex=await sql`select id, data from al_mis_rows where sheet='daily' and data->>'date'=${M.today} limit 1`;
+    if(!ex.length) await sql`insert into al_mis_rows (sheet,pos,data,updated_by) values ('daily', 100000, ${JSON.stringify({date:M.today, po_balance:M.poTot.open_balance})}::jsonb, 'auto')`;
+    else if(ex[0].data.po_balance===undefined || ex[0].data.po_balance===null || ex[0].data.po_balance==="")
+      await sql`update al_mis_rows set data=data || ${JSON.stringify({po_balance:M.poTot.open_balance})}::jsonb where id=${ex[0].id}`;
+    return { ok:true, po_balance:M.poTot.open_balance };
+  }catch(e){ return { error:String(e.message||e) }; }
+}
+async function almisSendEmail(req){
+  if(await isSendPaused()){ await logSend({report:'al_mis',channel:'email',status:'skipped',detail:'global send pause is ON'}); return {skipped:'paused'}; }
+  if(await amDone('al_mis','email')) return {skipped:'already sent today'};
+  const recips=await wheelsRecipients(); const to=recipientEmails(recips,'almis_email');
+  if(!to.length){ await logSend({report:'al_mis',channel:'email',status:'skipped',detail:'no recipients ticked for AL Sales Dashboard email'}); return {skipped:'no email recipients'}; }
+  try{ await almisMail(to, waToday());
+    await logSend({report:'al_mis',channel:'email',status:'ok',total:to.length,ok:to.length,fail:0,detail:'Daily: '+to.length+' recipient(s): '+to.join(', ')}); return { ok:true, sent_to:to }; }
+  catch(e){ await logSend({report:'al_mis',channel:'email',status:'fail',total:to.length,ok:0,fail:to.length,detail:String(e.message||e)}); return {error:String(e.message||e)}; }
+}
+async function almisSendWa(req){
+  if(await isSendPaused()){ await logSend({report:'al_mis',channel:'whatsapp',status:'skipped',detail:'global send pause is ON'}); return {skipped:'paused'}; }
+  if(await amDone('al_mis','whatsapp')) return {skipped:'already sent today'};
+  if(!almisTemplates().length){ await logSend({report:'al_mis',channel:'whatsapp',status:'skipped',detail:'ALMIS_WA_TEMPLATE / AL_WA_TEMPLATE not set'}); return {skipped:'no WhatsApp template set'}; }
+  const recips=await wheelsRecipients(); const nums=recipientMobiles(recips,'almis_wa');
+  if(!nums.length){ await logSend({report:'al_mis',channel:'whatsapp',status:'skipped',detail:'no recipients ticked for AL Sales Dashboard WhatsApp'}); return {skipped:'no whatsapp recipients'}; }
+  const base=(process.env.PUBLIC_URL||`https://${req.headers.host}`).replace(/\/$/,"");
+  const url=base+"/al-mis-"+Date.now()+".png";
+  await renderAndCachePng("almis").catch(()=>{});
+  const sent=[]; const label=waToday();
+  for(const num of nums){ try{ const r=await almisWaOne(num,url,label,true); sent.push({num,...r}); }catch(e){ sent.push({num,error:String(e.message||e)}); } }
+  await logSend({ report:'al_mis', channel:'whatsapp', ...waSummary(sent, nameByMobile(recips)) });
+  return { ok:true, sent };
+}
 async function handlerWheels(req, res){
   if (cors(req, res)) return;
   try{
     await ensureWheelsTable();
     // GET /api/wheels?fmt=pdf  ->  the statement as a PDF (same data/structure as the email).
     // Public, no-auth: this is the URL WATI fetches for the WhatsApp document template.
-    const fmt = (req.query && req.query.fmt) || ((/[?&]fmt=(pdf|xlsx|stockpng|prodpdf|prodpng|dailypng|planpng|planpdf|plancron|jwcron|planupdate|wadiag|sendlog|amcron|alpng|stmtpng|alcron)\b/.exec(req.url || "")) || [])[1] || "";
+    const fmt = (req.query && req.query.fmt) || ((/[?&]fmt=(pdf|xlsx|stockpng|prodpdf|prodpng|dailypng|planpng|planpdf|plancron|jwcron|planupdate|wadiag|sendlog|amcron|alpng|stmtpng|alcron|almispng)\b/.exec(req.url || "")) || [])[1] || "";
     if (req.method === "GET" && fmt === "pdf"){
       const pdf = await buildWheelsPdf();
       res.setHeader("Content-Type", "application/pdf");
@@ -1025,6 +1092,16 @@ async function handlerWheels(req, res){
       res.setHeader("Content-Disposition", 'attachment; filename="WheelsIndia_Stock_' + new Date().toISOString().slice(0,10).replace(/-/g,"") + '.xlsx"');
       res.setHeader("Cache-Control", "no-store");
       return res.status(200).end(Buffer.from(b64, "base64"));
+    }
+    // AL Sales MIS — the 3 Dashboard graphs (Trend / Daily cumulative sales / Fiscal year) as one PNG
+    if (req.method === "GET" && fmt === "almispng"){
+      const png = await cachedPng("almis", 60);
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("Content-Disposition", 'inline; filename="BSC_AshokLeyland_Dashboard_' + new Date().toISOString().slice(0,10).replace(/-/g,"") + '.png"');
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+      res.setHeader("CDN-Cache-Control", "no-store");
+      res.setHeader("Vercel-CDN-Cache-Control", "no-store");
+      return res.status(200).end(png);
     }
     if (req.method === "GET" && fmt === "alpng"){
       const png = await cachedPng("al", 60);
@@ -1171,6 +1248,9 @@ async function handlerWheels(req, res){
       const out = { date: todayIso, forced: force };
       out.al_email    = await alSendEmail(req).catch(e=>({error:String(e.message||e)}));
       out.al_whatsapp = await alSendWa(req).catch(e=>({error:String(e.message||e)}));
+      out.almis_snapshot = await almisSnapshot();
+      out.almis_email    = await almisSendEmail(req).catch(e=>({error:String(e.message||e)}));
+      out.almis_whatsapp = await almisSendWa(req).catch(e=>({error:String(e.message||e)}));
       return json(res, 200, { ok: true, ...out });
     }
     // Updated Production Plan — re-send when today's cutting program changes after the morning send.
@@ -1258,15 +1338,15 @@ async function handlerWheels(req, res){
         const nm = String(r.name||"").slice(0,120), gp = String(r.grp||"").slice(0,60);
         const em = String(r.email||"").trim().slice(0,160), mo = String(r.mobile||"").trim().slice(0,30);
         const b = k => r[k] === true || r[k] === "true" || r[k] === 1;
-        const flags = [b("jw_email"), b("jw_wa"), b("ds_email"), b("ds_wa"), b("dp_email"), b("dp_wa"), b("pp_email"), b("pp_wa"), b("jw_eve_email"), b("jw_eve_wa"), b("al_email"), b("al_wa")];
+        const flags = [b("jw_email"), b("jw_wa"), b("ds_email"), b("ds_wa"), b("dp_email"), b("dp_wa"), b("pp_email"), b("pp_wa"), b("jw_eve_email"), b("jw_eve_wa"), b("al_email"), b("al_wa"), b("almis_email"), b("almis_wa")];
         if (r.id) {
           await sql`update wheels_recipients set name=${nm},grp=${gp},email=${em},mobile=${mo},
-            jw_email=${flags[0]},jw_wa=${flags[1]},ds_email=${flags[2]},ds_wa=${flags[3]},dp_email=${flags[4]},dp_wa=${flags[5]},pp_email=${flags[6]},pp_wa=${flags[7]},jw_eve_email=${flags[8]},jw_eve_wa=${flags[9]},al_email=${flags[10]},al_wa=${flags[11]}
+            jw_email=${flags[0]},jw_wa=${flags[1]},ds_email=${flags[2]},ds_wa=${flags[3]},dp_email=${flags[4]},dp_wa=${flags[5]},pp_email=${flags[6]},pp_wa=${flags[7]},jw_eve_email=${flags[8]},jw_eve_wa=${flags[9]},al_email=${flags[10]},al_wa=${flags[11]},almis_email=${flags[12]},almis_wa=${flags[13]}
             where id=${Number(r.id)}`;
           return json(res, 200, { ok: true, id: Number(r.id) });
         }
-        const ins = await sql`insert into wheels_recipients (name,grp,email,mobile,jw_email,jw_wa,ds_email,ds_wa,dp_email,dp_wa,pp_email,pp_wa,jw_eve_email,jw_eve_wa,al_email,al_wa)
-          values (${nm},${gp},${em},${mo},${flags[0]},${flags[1]},${flags[2]},${flags[3]},${flags[4]},${flags[5]},${flags[6]},${flags[7]},${flags[8]},${flags[9]},${flags[10]},${flags[11]}) returning id`;
+        const ins = await sql`insert into wheels_recipients (name,grp,email,mobile,jw_email,jw_wa,ds_email,ds_wa,dp_email,dp_wa,pp_email,pp_wa,jw_eve_email,jw_eve_wa,al_email,al_wa,almis_email,almis_wa)
+          values (${nm},${gp},${em},${mo},${flags[0]},${flags[1]},${flags[2]},${flags[3]},${flags[4]},${flags[5]},${flags[6]},${flags[7]},${flags[8]},${flags[9]},${flags[10]},${flags[11]},${flags[12]},${flags[13]}) returning id`;
         return json(res, 200, { ok: true, id: ins[0].id });
       }
       if (body.recip_delete) {
@@ -1328,7 +1408,7 @@ async function handlerWheels(req, res){
       // configured for it, stamped with the current date & time ("Updated"). Settings-page authenticated.
       if (body.send_now) {
         const rep = String(body.report || "");
-        if (!["jw","ds","dp","pp","al"].includes(rep)) return json(res, 400, { error: "unknown report" });
+        if (!["jw","ds","dp","pp","al","almis"].includes(rep)) return json(res, 400, { error: "unknown report" });
         if (await isSendPaused()) { await logSend({report:rep,channel:'system',status:'skipped',detail:'global send pause is ON — nothing sent'}); return json(res, 200, { ok:true, paused:true, skipped:"global send pause is ON" }); }
         const base = (process.env.PUBLIC_URL || `https://${req.headers.host}`).replace(/\/$/, "");
         const nowIST = new Date().toLocaleString("en-IN",{ timeZone:"Asia/Kolkata", day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", hour12:true });
@@ -1384,6 +1464,20 @@ async function handlerWheels(req, res){
                 out.email={ sent_to:to }; }
             } catch(e){ out.email={ error:String(e.message||e) }; }
             out.whatsapp=await waBlast("WHEELS_WA_PROD_TEMPLATE","dp_wa","/wheels-production.png","production","production","none").catch(e=>({error:String(e.message||e)}));
+          } else if (rep==='almis'){
+            try {
+              const recips=await wheelsRecipients(); const to=recipientEmails(recips,'almis_email');
+              if(!to.length) out.email={ skipped:"no email recipients saved" };
+              else { await almisMail(to, nowIST); await logSend({report:'al_mis',channel:'email',status:'ok',total:to.length,ok:to.length,fail:0,detail:'Send now: '+to.length+' recipient(s): '+to.join(', ')}); out.email={ sent_to:to }; }
+            } catch(e){ out.email={ error:String(e.message||e) }; }
+            try {
+              const recips=await wheelsRecipients(); const nums=recipientMobiles(recips,'almis_wa');
+              if(!almisTemplates().length) out.whatsapp={ skipped:"ALMIS_WA_TEMPLATE / AL_WA_TEMPLATE not set on server" };
+              else if(!nums.length) out.whatsapp={ skipped:"no recipients ticked for WhatsApp" };
+              else { const url=base+"/al-mis-"+Date.now()+".png"; await renderAndCachePng("almis").catch(()=>{});
+                const sent=[]; for(const num of nums){ try{ sent.push({num,...await almisWaOne(num,url,nowIST,true)}); }catch(e){ sent.push({num,error:String(e.message||e)}); } }
+                await logSend({ report:'al_mis', channel:'whatsapp', ...waSummary(sent, nameByMobile(recips)) }); out.whatsapp={ count:nums.length, sent }; }
+            } catch(e){ out.whatsapp={ error:String(e.message||e) }; }
           } else if (rep==='al'){
             try {
               const recips=await wheelsRecipients(); const to=recipientEmails(recips,'al_email');
@@ -1589,6 +1683,25 @@ async function handlerWheels(req, res){
         const attach = { name:"BSC_DailyStock_"+stamp+".png", b64:png, contentType:"image/png", cid:"dailyimg" };
         await sendWheelsMail(to, [], html, (body.test_to?"[TEST] ":"")+"BSC — Daily Stock Report — "+new Date().toLocaleDateString("en-IN"), attach);
         return json(res, 200, { ok:true, sent_to:to });
+      }
+      // AL Sales Dashboard (3 graphs) — test email to ANY address typed on the settings page
+      if (body.almis_mail_test) {
+        const to = String(body.test_to||"").split(/[,; ]+/).map(x=>x.trim()).filter(Boolean);
+        if (!to.length) return json(res, 400, { error: "enter an email address" });
+        try { await almisMail(to, waToday()); return json(res, 200, { ok:true, sent_to:to }); }
+        catch(e){ return json(res, 200, { ok:true, error:String(e.message||e) }); }
+      }
+      // AL Sales Dashboard (3 graphs) — test WhatsApp to ANY number typed on the settings page
+      if (body.almis_whatsapp_test) {
+        const num = String(body.wa_to||"").trim();
+        if (!num) return json(res, 400, { error: "enter a WhatsApp number" });
+        if (!almisTemplates().length) return json(res, 200, { ok:true, skipped:"No WhatsApp template set (ALMIS_WA_TEMPLATE or AL_WA_TEMPLATE)" });
+        if (!watiBase() || !watiKey()) return json(res, 200, { ok:true, skipped:"WATI not configured on server" });
+        const base = (process.env.PUBLIC_URL || `https://${req.headers.host}`).replace(/\/$/, "");
+        const url = base + "/al-mis-" + Date.now() + ".png";
+        await renderAndCachePng("almis").catch(()=>{});
+        try { const r = await almisWaOne(num, url, waToday(), false); return json(res, 200, { ok:true, url, sent:[{ num, ...r }] }); }
+        catch(e){ return json(res, 200, { ok:true, url, sent:[{ num, error:String(e.message||e) }] }); }
       }
       // Ashok Leyland WhatsApp — test send from the settings page
       if (body.al_whatsapp_test) {

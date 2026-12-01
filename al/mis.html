@@ -1,0 +1,451 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Ashok Leyland Sales MIS — Bharat Steel MIS</title>
+<link rel="icon" type="image/png" href="../stock/BSC.png"/>
+<!-- build 2026-12-01a — AL Sales MIS (replaces AL (FY26-28).xlsx) (marker: ALMIS-1201A) -->
+<script>window.PORTAL={module:'al',screen:(location.hash||'#dashboard').slice(1)}</script>
+<style>
+  .bar2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0}
+  .bar2 h2{margin:0;font-size:17px;font-weight:800}
+  .bar2 .sp{flex:1}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;color:var(--ink)}
+  .btn:hover{border-color:var(--blue);color:var(--blue)}
+  .btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+  .btn.red{color:var(--red)} .btn.sm{padding:3px 8px;font-size:11px}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+  table.reg td input,table.reg td select{width:100%;min-width:70px;border:1px solid #b9c7d4;border-radius:5px;padding:4px 6px;font:inherit;font-size:12.5px}
+  table.reg td input[type=checkbox]{width:auto;min-width:0}
+  table.reg tr.edit td{background:#fffbea}
+  table.reg td.act{white-space:nowrap;text-align:right}
+  table.reg td{vertical-align:top}
+  td.nw{white-space:nowrap}
+  td.wrap{white-space:normal;min-width:180px;max-width:340px}
+  .st{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:10px}
+  .st.open{background:#e7f0fb;color:#0e4d7d}.st.done{background:#e7f6ee;color:#1a7f4b}.st.sc{background:#f1f1f1;color:#666}
+  .st.red{background:#fdecea;color:#b3261e}.st.amb{background:#fff4dd;color:#9a5b00}
+  td.auto{color:#8a96a3;font-style:italic}
+  .note{font-size:12px;color:var(--gray);margin:4px 2px 10px}
+  .tabs3{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 10px}
+  .tabs3 button{border:1px solid var(--line);background:#fff;border-radius:16px;padding:5px 12px;font-weight:700;font-size:12px;cursor:pointer;color:var(--gray)}
+  .tabs3 button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+  /* grid (free-form calc sheet) */
+  .gwrap{overflow:auto;max-height:640px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  table.xg{border-collapse:collapse;font-size:12px;width:auto}
+  table.xg th{position:sticky;top:0;background:#eef2f6;color:#57667a;font-size:10px;text-align:center;padding:3px 6px;border:1px solid #dde3ea;z-index:2}
+  table.xg th.rn{position:sticky;left:0;z-index:3}
+  table.xg td{border:1px solid #e3e8ec;padding:3px 6px;min-width:64px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:cell;height:22px}
+  table.xg td.rn{position:sticky;left:0;background:#eef2f6;color:#57667a;font-size:10px;text-align:center;min-width:34px;cursor:default}
+  table.xg td.f{background:#f4f9ff}
+  table.xg td.num{text-align:right;font-family:var(--mono)}
+  table.xg td.sel{outline:2px solid var(--blue);outline-offset:-2px}
+  .fbar{display:flex;gap:6px;align-items:center;margin:6px 0}
+  .fbar input{flex:1;font-family:var(--mono);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+  .fbar b{font-family:var(--mono);min-width:44px}
+  #chartBox svg{width:100%;height:auto;display:block}
+  .msg{font-size:12.5px;margin-left:6px}
+  .msg.ok{color:var(--good)}.msg.err{color:var(--red)}
+  .imp td{padding:4px 10px}
+</style>
+</head><body>
+<div class="pw" id="app"><div class="empty">Loading…</div></div>
+<footer id="foot"></footer>
+<script src="../_portal.js"></script>
+<script>
+const API = BASE + '/api/alsales';
+let S = { rows:{}, grids:{}, model:null }, VIEW = '', EDIT = null, Q = {};
+const f2 = v => (v===null||v===undefined||v==='') ? '' : Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
+const fmtD = iso => { if(!iso) return ''; const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso); if(!m) return esc(iso); return m[3]+'-'+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1]+'-'+m[1].slice(2); };
+const isoOf = v => { if(!v) return ''; const s=String(v); const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s); if(m) return m[0]; const d=/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s); return d? d[3]+'-'+d[2].padStart(2,'0')+'-'+d[1].padStart(2,'0') : s; };
+async function api(body){ const r=await fetch(API,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const j=await r.json().catch(()=>({})); if(!r.ok||j.error) throw new Error(j.error||('HTTP '+r.status)); return j; }
+async function load(){
+  const r=await fetch(API+'?fmt=all&t='+Date.now(),{credentials:'same-origin'});
+  if(r.status===401){ location.replace(BASE+'/login.html?next='+encodeURIComponent(location.pathname+location.hash)); throw new Error('login required'); }
+  const j=await r.json().catch(()=>({error:'bad response'}));
+  if(!r.ok||j.error) throw new Error(j.error||('HTTP '+r.status));
+  S=j; setStamp(new Date().toISOString());
+}
+
+// ---------------------------------------------------------------- register (list) config
+const VSTAT=['Active','Inactive'];
+const CSTAT=['OPEN','IN PROGRESS','RESOLVED','CLOSED','VENDOR ACCEPTED','VENDOR DECLINED'];
+const TSTAT=['PENDING','RECD','FAILED'];
+const GRADES=['250','350','450','550','E250','E350','IS2062','YS250','YS350','YS550','BSK46','GPL','120 GSM','CRD','YST210','YST240','YST310','YST350'];
+const MAKES=['SAIL','JSW','AMNS','TATA','NMDC','SAMBHAV','INFRAMART','OTHER'];
+const vendorOpts = () => (S.rows.vendors||[]).map(v=>v.name).filter(Boolean).sort();
+const REG = {
+  vendors:{ title:'Vendor Master', sheet:'vendors', cols:[
+    {k:'sno',l:'S.No.',t:'num',w:50},{k:'code',l:'Vendor Code'},{k:'name',l:'Vendor Name',wrap:1},{k:'area',l:'Area'},{k:'contact',l:'Contact Person'},
+    {k:'phone',l:'Contact No.'},{k:'email',l:'Email'},{k:'status',l:'Status',t:'sel',o:()=>VSTAT},{k:'remarks',l:'Remarks',wrap:1}], sort:(a,b)=>(+a.sno||999)-(+b.sno||999) },
+  plan:{ title:'AL Plan', sheet:'plan', cols:[
+    {k:'date',l:'Date',t:'date'},{k:'vendor',l:'Vendor Name',t:'sel',o:vendorOpts,wrap:1},{k:'size',l:'Size'},{k:'grade',l:'Grade',t:'sel',o:()=>GRADES},
+    {k:'tonnage',l:'Tonnage',t:'num',sum:1},{k:'nos',l:'Nos',t:'num',sum:1},{k:'remarks',l:'Remarks',wrap:1},{k:'planned',l:'Planned Delivery',t:'date'},
+    {k:'actual',l:'Actual Delivery',t:'date'},{k:'delay',l:'Delay (Days)',calc:1,t:'num',fmt:r=>r.delay===null||r.delay===undefined?'':(r.delay>0?'<span class="st red">'+r.delay+'</span>':r.delay)}],
+    data:()=> (S.model.plan||[]), sort:(a,b)=>(b.date||'').localeCompare(a.date||'') },
+  dispatch:{ title:'Dispatch Details', sheet:'dispatch', cols:[
+    {k:'vendor',l:'Vendor Name',t:'sel',o:vendorOpts,wrap:1},{k:'material',l:'Material No.'},{k:'item',l:'Item',wrap:1},{k:'po_no',l:'PO No.'},{k:'po_date',l:'PO Dt.',t:'date'},
+    {k:'grade',l:'Grade',t:'sel',o:()=>GRADES},{k:'inv_date',l:'Inv. Dt.',t:'date'},{k:'fy',l:'FY',calc:1},{k:'month',l:'In Month',calc:1},{k:'inv_no',l:'Inv. No.'},
+    {k:'qty',l:'Inv. Qty (MT)',t:'num',sum:1},{k:'vehicle',l:'Vehicle No.'},{k:'heat',l:'Heat No.'},{k:'make',l:'Make',t:'sel',o:()=>MAKES},{k:'remarks',l:'Remarks',wrap:1}],
+    data:()=> S.model.dispatch||[], sort:(a,b)=>(b.inv_date||'').localeCompare(a.inv_date||'')||String(b.inv_no).localeCompare(String(a.inv_no)),
+    filters:['fy','month','vendor','grade','make'] },
+  po:{ title:'PO Status (MIS)', sheet:'po', cols:[
+    {k:'material',l:'Material No.'},{k:'item',l:'Item',wrap:1},{k:'po_no',l:'PO No.'},{k:'po_date',l:'PO Dt.',t:'date'},{k:'grade',l:'Grade',t:'sel',o:()=>GRADES},
+    {k:'po_qty',l:'PO Qty',t:'num',sum:1},{k:'billed',l:'Billed',calc:1,t:'num',sum:1,title:'From Dispatch Details (material + PO no) + adjustment'},
+    {k:'billed_adj',l:'Billed adj.',t:'num',title:'Manual correction added to Billed (e.g. billed in an earlier FY)'},
+    {k:'balance',l:'Balance',calc:1,t:'num',fmt:r=>r.status==='Short closed'?'<span class="st sc">SC</span>':(r.status==='Completed'?'<span class="st done">0</span>':'<b>'+f2(r.balance)+'</b>')},
+    {k:'short_close',l:'Short close',t:'bool'},{k:'stock',l:'Stock',t:'num',sum:1},{k:'ctl_plan',l:'CTL Plan',t:'num',sum:1},{k:'in_transit',l:'In Transit',t:'num',sum:1},
+    {k:'a0_30',l:'0-30 Days',t:'num',sum:1},{k:'a31_60',l:'31-60 Days',t:'num',sum:1},{k:'a60',l:'>60 Days',t:'num',sum:1},
+    {k:'bal_less_stock',l:'Bal − Stock',calc:1,t:'num'},{k:'price',l:'Price (₹/MT)',t:'num'},{k:'value',l:'Open Value (₹)',calc:1,t:'num',sum:1},{k:'remarks',l:'Remarks',wrap:1}],
+    data:()=> S.model.po||[], filters:['status','grade'], rowCls:r=>({IS2062:'',YS550:'',BSK46:''}[r.grade]||'') },
+  complaints:{ title:'Complaint Register', sheet:'complaints', cols:[
+    {k:'sno',l:'S.No.',t:'num',w:50},{k:'date',l:'Complaint Date',t:'date'},{k:'vendor',l:'Vendor Name',t:'sel',o:vendorOpts,wrap:1},{k:'inv_no',l:'Invoice No.'},
+    {k:'inv_date',l:'Invoice Dt.',t:'date'},{k:'description',l:'Complaint Description',wrap:1},{k:'solution',l:'Solution Given',wrap:1},{k:'response',l:'Vendor Response',wrap:1},
+    {k:'status',l:'Status',t:'sel',o:()=>CSTAT,fmt:r=>{const s=String(r.status||'').toUpperCase();return s?'<span class="st '+(s==='RESOLVED'||s==='CLOSED'?'done':s==='OPEN'?'red':'amb')+'">'+esc(s)+'</span>':'';}},
+    {k:'closed_date',l:'Closed Dt.',t:'date'},{k:'remarks',l:'Remarks',wrap:1}], sort:(a,b)=>(+b.sno||0)-(+a.sno||0), filters:['status','vendor'] },
+  tests:{ title:'Test Report Tracking', sheet:'tests', cols:[
+    {k:'date',l:'Date',t:'date'},{k:'vendor',l:'Vendor Name',t:'sel',o:vendorOpts,wrap:1},{k:'inv_no',l:'Invoice No.'},{k:'heat',l:'Heat No.'},
+    {k:'status',l:'Status',t:'sel',o:()=>TSTAT},{k:'recd_date',l:'Received Dt.',t:'date'},{k:'remarks',l:'Remarks',wrap:1}], sort:(a,b)=>(b.date||'').localeCompare(a.date||'') }
+};
+const rawRows = cfg => cfg.data ? cfg.data() : (S.rows[cfg.sheet]||[]);
+
+function cellHtml(c,r){
+  if(c.fmt) return c.fmt(r);
+  const v=r[c.k];
+  if(c.t==='num') return f2(v);
+  if(c.t==='date') return fmtD(isoOf(v));
+  if(c.t==='bool') return (v===true||v==='true')?'✓':'';
+  return esc(v);
+}
+function inputHtml(c,r){
+  const v=r[c.k]; const id='e_'+c.k;
+  if(c.calc) return '<span class="muted">'+cellHtml(c,r)+'</span>';
+  if(c.t==='bool') return `<input type="checkbox" id="${id}"${(v===true||v==='true')?' checked':''}/>`;
+  if(c.t==='date') return `<input type="date" id="${id}" value="${esc(isoOf(v))}"/>`;
+  if(c.t==='num') return `<input type="number" step="any" id="${id}" value="${v===null||v===undefined?'':esc(v)}"/>`;
+  if(c.t==='sel'){ const o=c.o(); const list=o.includes(v)||!v?o:[v].concat(o); return `<input id="${id}" list="dl_${c.k}" value="${esc(v)}"/><datalist id="dl_${c.k}">${list.map(x=>'<option value="'+esc(x)+'">').join('')}</datalist>`; }
+  return `<input id="${id}" value="${esc(v)}"/>`;
+}
+function readInputs(cfg){
+  const o={}; for(const c of cfg.cols){ if(c.calc) continue; const el=$('e_'+c.k); if(!el) continue;
+    if(c.t==='bool') o[c.k]=el.checked; else if(c.t==='num') o[c.k]= el.value===''? '' : Number(el.value); else o[c.k]=el.value.trim(); }
+  return o;
+}
+function regView(key, opt={}){
+  const cfg=REG[key]; const q=Q[key]=Q[key]||{};
+  let rows=rawRows(cfg).slice(); if(cfg.sort) rows.sort(cfg.sort);
+  // filters
+  const fl=cfg.filters||[];
+  const valsOf=k=>Array.from(new Set(rows.map(r=>String(r[k]??'')).filter(Boolean))).sort();
+  for(const k of fl) if(q[k]) rows=rows.filter(r=>String(r[k]??'')===q[k]);
+  if(key==='po' && q.openOnly) rows=rows.filter(r=>r.status==='Open');
+  if(q.s){ const s=q.s.toLowerCase(); rows=rows.filter(r=>cfg.cols.some(c=>String(r[c.k]??'').toLowerCase().includes(s))); }
+  const tot={}; for(const c of cfg.cols) if(c.sum) tot[c.k]=rows.reduce((a,r)=>a+(+r[c.k]||0),0);
+  const lim=q.all?rows.length:Math.min(rows.length,300);
+  const head=cfg.cols.map(c=>`<th class="${c.t==='num'?'num':''}"${c.title?' title="'+esc(c.title)+'"':''}>${esc(c.l)}</th>`).join('')+'<th></th>';
+  const addRow = EDIT && EDIT.key===key && EDIT.id==='new' ? `<tr class="edit">${cfg.cols.map(c=>'<td>'+inputHtml(c,EDIT.seed||{})+'</td>').join('')}<td class="act"><button class="btn sm pri" onclick="saveEdit()">Save</button> <button class="btn sm" onclick="cancelEdit()">Cancel</button></td></tr>` : '';
+  const body=rows.slice(0,lim).map(r=>{
+    const rid=r.id;
+    if(EDIT && EDIT.key===key && EDIT.id===rid) return `<tr class="edit">${cfg.cols.map(c=>'<td>'+inputHtml(c,r)+'</td>').join('')}<td class="act"><button class="btn sm pri" onclick="saveEdit()">Save</button> <button class="btn sm" onclick="cancelEdit()">Cancel</button></td></tr>`;
+    return `<tr>${cfg.cols.map(c=>`<td class="${c.t==='num'?'num':''}${c.wrap?' wrap':''}${c.t==='date'?' nw':''}">${cellHtml(c,r)}</td>`).join('')}<td class="act">${rid?`<button class="btn sm" onclick="startEdit('${key}',${rid})">Edit</button> <button class="btn sm red" onclick="delRow('${key}',${rid})">✕</button>`:''}</td></tr>`;
+  }).join('');
+  const totRow = Object.keys(tot).length ? `<tr class="tot">${cfg.cols.map((c,i)=>`<td class="${c.t==='num'?'num':''}">${i===0?'Total ('+rows.length+')':(c.sum?f2(tot[c.k]):'')}</td>`).join('')}<td></td></tr>` : '';
+  const fhtml = fl.map(k=>{ const vals=k==='status'&&key==='po'?['Open','Completed','Short closed']:valsOf(k); return `<label>${esc(k)} <select onchange="Q['${key}']['${k}']=this.value;render()"><option value="">All</option>${vals.map(v=>`<option${q[k]===v?' selected':''}>${esc(v)}</option>`).join('')}</select></label>`; }).join('');
+  return `<div class="bar2"><h2>${esc(opt.title||cfg.title)}</h2><span class="sp"></span>
+      <button class="btn" onclick="exportReg('${key}')">⬇ Excel</button>
+      <button class="btn pri" onclick="startEdit('${key}','new')">＋ Add</button></div>
+    ${opt.note?'<div class="note">'+opt.note+'</div>':''}
+    <div class="filters"><input type="search" placeholder="Search…" value="${esc(q.s||'')}" oninput="Q['${key}'].s=this.value;clearTimeout(window._st);window._st=setTimeout(render,250)"/>${fhtml}
+      ${key==='po'?`<label><input type="checkbox"${q.openOnly?' checked':''} onchange="Q.po.openOnly=this.checked;render()"/> Open only</label>`:''}
+      <span class="fcount">${rows.length} row(s)${rows.length>lim?` · showing ${lim} · <a class="clr" onclick="Q['${key}'].all=1;render()">show all</a>`:''}</span></div>
+    <div class="card" style="padding:0"><div class="tblwrap scroll" style="max-height:70vh"><table class="reg"><thead><tr>${head}</tr></thead>
+    <tbody>${addRow}${body||`<tr><td colspan="${cfg.cols.length+1}" class="empty">No rows yet — use ＋ Add, or Import / Export to load the Excel.</td></tr>`}</tbody>${totRow?'<tfoot>'+totRow+'</tfoot>':''}</table></div></div>`;
+}
+function startEdit(key,id){ EDIT={key,id, seed: id==='new' && key==='plan' ? {date:S.model.today} : (id==='new' && key==='complaints' ? {date:S.model.today, status:'OPEN', sno:(Math.max(0,...(S.rows.complaints||[]).map(r=>+r.sno||0))+1)} : {})}; render(); }
+function cancelEdit(){ EDIT=null; render(); }
+async function saveEdit(){
+  const cfg=REG[EDIT.key]; const row=readInputs(cfg); if(EDIT.id!=='new') row.id=EDIT.id;
+  try{ await api({action:'save',sheet:cfg.sheet,row}); EDIT=null; await load(); render(); }catch(e){ alert('Save failed: '+e.message); }
+}
+async function delRow(key,id){ if(!confirm('Delete this row?')) return; try{ await api({action:'delete',sheet:REG[key].sheet,id}); await load(); render(); }catch(e){ alert(e.message); } }
+
+// ---------------------------------------------------------------- dashboard
+function viewDashboard(){
+  const M=S.model, h=M.head, k=M.kpi;
+  const empty = !(S.rows.dispatch||[]).length;
+  return `<div class="bar2"><h2>Ashok Leyland — Sales Dashboard</h2><span class="sp"></span>
+      <a class="btn" href="${BASE}/al-mis.png?t=${Date.now()}" target="_blank">Open report image</a></div>
+    ${empty?'<div class="err">No data yet. Go to <a href="#import">Import / Export</a> and load your AL (FY26-28).xlsx once.</div>':''}
+    <div class="kpis">
+      <div class="kpi"><div class="lab">Dispatched yesterday</div><div class="val">${f2(h.yesterday)} <small>MT</small></div></div>
+      <div class="kpi"><div class="lab">Month to date</div><div class="val">${f2(h.mtd)} <small>MT</small></div></div>
+      <div class="kpi"><div class="lab">FY ${esc(M.fy)} to date</div><div class="val">${f2(h.fytd)} <small>MT</small></div></div>
+      <div class="kpi"><div class="lab">Open PO balance</div><div class="val">${f2(h.open_balance)} <small>MT</small></div><div class="sub">${h.open_pos} open PO line(s)</div></div>
+      <div class="kpi"><div class="lab">Stock (latest entry)</div><div class="val">${h.stock===null?'—':f2(h.stock)} <small>MT</small></div></div>
+      <div class="kpi"><div class="lab">Complaints open</div><div class="val">${k.complaints.open+k.complaints.in_progress}</div><div class="sub">${k.complaints.total} total</div></div>
+    </div>
+    <div class="note">Trend chart window follows the workbook rule: this month up to yesterday (on the 1st it shows last month). PO Balance and Stock come from <a href="#daily">Daily Entry</a> (blank days carry the last value; today's PO balance is filled automatically from PO Status).</div>
+    <div class="card" id="chartBox" style="padding:6px"><div class="empty">Drawing graphs…</div></div>`;
+}
+async function drawCharts(){
+  const b=$('chartBox'); if(!b) return;
+  try{ const t=await fetch(API+'?fmt=svg&t='+Date.now(),{credentials:'same-origin'}).then(r=>r.text()); b.innerHTML=t; }catch(e){ b.innerHTML='<div class="err">Could not draw graphs: '+esc(e.message)+'</div>'; }
+}
+
+// ---------------------------------------------------------------- daily entry (DASHBOARD sheet data)
+function viewDaily(){
+  const M=S.model; const rows=M.daily.slice().reverse();
+  const q=Q.daily=Q.daily||{}; const lim=q.all?rows.length:62;
+  return `<div class="bar2"><h2>Daily Entry — PO Balance · Stock · Cutting Plan</h2><span class="sp"></span><button class="btn" onclick="exportDaily()">⬇ Excel</button></div>
+    <div class="note">Same as the DASHBOARD sheet. Daily dispatch and cumulative sales are calculated from Dispatch Details. Grey italic = not entered (carried from the previous day, or today's PO balance calculated from PO Status). Type a value and press Save on that row.</div>
+    <div class="card" style="padding:0"><div class="tblwrap scroll" style="max-height:72vh"><table class="reg">
+    <thead><tr><th>Date</th><th class="num">PO Balance</th><th class="num">Cumulative Sales</th><th class="num">Stock</th><th class="num">Cutting Plan</th><th class="num">Daily Dispatch</th><th>Remarks</th><th></th></tr></thead><tbody>
+    ${rows.slice(0,lim).map(r=>`<tr data-d="${r.date}">
+      <td>${fmtD(r.date)}</td>
+      <td class="num"><input type="number" step="any" class="d-pob" value="${r.auto_pob||r.po_balance===null?'':r.po_balance}" placeholder="${r.po_balance===null?'':f2(r.po_balance)}" style="width:100px"/></td>
+      <td class="num">${f2(r.cum_sales)}</td>
+      <td class="num"><input type="number" step="any" class="d-stock" value="${r.carry_stock||r.stock===null?'':r.stock}" placeholder="${r.stock===null?'':f2(r.stock)}" style="width:100px"/></td>
+      <td class="num"><input type="number" step="any" class="d-cut" value="${r.cutting_plan===null?'':r.cutting_plan}" style="width:90px"/></td>
+      <td class="num">${f2(r.dispatch)}</td>
+      <td><input class="d-rem" value="${esc(r.remarks)}"/></td>
+      <td class="act"><button class="btn sm pri" onclick="saveDaily(this,${r.id||0})">Save</button></td></tr>`).join('')}
+    </tbody></table></div></div>${rows.length>lim?'<a class="clr" onclick="Q.daily.all=1;render()">show all '+rows.length+' days</a>':''}`;
+}
+async function saveDaily(btn,id){
+  const tr=btn.closest('tr'); const g=c=>tr.querySelector(c).value;
+  const row={ date:tr.dataset.d, po_balance:g('.d-pob')===''?'':+g('.d-pob'), stock:g('.d-stock')===''?'':+g('.d-stock'), cutting_plan:g('.d-cut')===''?'':+g('.d-cut'), remarks:g('.d-rem') };
+  if(id) row.id=id; btn.textContent='…';
+  try{ await api({action:'save',sheet:'daily',row}); await load(); render(); }catch(e){ alert(e.message); btn.textContent='Save'; }
+}
+
+// ---------------------------------------------------------------- MIS summary
+function viewSummary(){
+  const M=S.model; const fys=M.fyList; const MON=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+  const t1=`<table><thead><tr><th>Month</th>${fys.map(f=>`<th class="num">FY ${f} Dispatch (MT)</th><th class="num">FY ${f} Cumulative</th>`).join('')}</tr></thead><tbody>
+    ${MON.map((m,i)=>`<tr><td>${m}</td>${fys.map(f=>`<td class="num">${f2(M.monthly[f][i])}</td><td class="num">${f2(M.monthlyCum[f][i])}</td>`).join('')}</tr>`).join('')}
+    <tr class="tot"><td>TOTAL</td>${fys.map(f=>`<td class="num">${f2(M.monthly[f].reduce((a,b)=>a+b,0))}</td><td></td>`).join('')}</tr></tbody></table>`;
+  const G=M.dailyGrid; const mode=(Q.sum=Q.sum||{}).cum?'cum':'vals';
+  const t2=`<table><thead><tr><th>Date</th>${MON.map(m=>`<th class="num">${m}</th>`).join('')}</tr></thead><tbody>
+    ${G.days.map(d=>`<tr><td>${d.day}</td>${d[mode].map(v=>`<td class="num">${v===null?'':f2(v)}</td>`).join('')}</tr>`).join('')}
+    ${mode==='vals'?`<tr class="tot"><td>Total</td>${MON.map((m,i)=>`<td class="num">${f2(G.days.reduce((a,d)=>a+(d.vals[i]||0),0))}</td>`).join('')}</tr>`:''}</tbody></table>`;
+  return `<div class="bar2"><h2>MIS Summary</h2><span class="sp"></span><button class="btn" onclick="exportSummary()">⬇ Excel</button></div>
+    <div class="card"><h3>Month-wise dispatch by financial year</h3><div class="tblwrap">${t1}</div></div>
+    <div class="card"><h3>Day-wise dispatch — FY ${esc(G.fy)}
+      <span class="r"><label><input type="checkbox"${mode==='cum'?' checked':''} onchange="Q.sum.cum=this.checked;render()"/> show cumulative</label></span></h3>
+      <div class="tblwrap scroll">${t2}</div></div>`;
+}
+
+// ---------------------------------------------------------------- KPIs
+function viewKpis(){
+  const M=S.model, k=M.kpi, fys=M.fyList.filter(f=>f>='26-27');
+  const pc=v=>v===null||v===undefined?'—':(v*100).toFixed(1)+'%';
+  const kv=(rows)=>`<table>${rows.map(([a,b])=>`<tr><td>${a}</td><td class="num"><b>${b}</b></td></tr>`).join('')}</table>`;
+  const sumFy=o=>fys.reduce((a,f)=>a+(o[f]||0),0);
+  const vt=`<table><thead><tr><th>Vendor Name</th>${fys.map(f=>`<th class="num">FY ${f}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>
+    ${M.vendorRows.map(v=>`<tr><td>${esc(v.vendor)}${v.master?'':' <span class="tag">not in vendor list</span>'}</td>${fys.map(f=>`<td class="num">${f2(v.fy[f]||0)}</td>`).join('')}<td class="num"><b>${f2(sumFy(v.fy))}</b></td></tr>`).join('')}
+    <tr class="tot"><td>Total</td>${fys.map(f=>`<td class="num">${f2(M.vendorRows.reduce((a,v)=>a+(v.fy[f]||0),0))}</td>`).join('')}<td class="num">${f2(M.vendorRows.reduce((a,v)=>a+sumFy(v.fy),0))}</td></tr></tbody></table>`;
+  const gt=`<table><thead><tr><th>Grade</th>${fys.map(f=>`<th class="num">FY ${f}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>
+    ${M.gradeRows.map(g=>`<tr><td>${esc(g.grade)}</td>${fys.map(f=>`<td class="num">${f2(g.fy[f]||0)}</td>`).join('')}<td class="num"><b>${f2(sumFy(g.fy))}</b></td></tr>`).join('')}</tbody></table>`;
+  return `<div class="bar2"><h2>Key Performance Indicators</h2></div>
+    <div class="grid2">
+      <div class="card"><h3>A. Overall summary (PO lines)</h3>${kv([['Total PO Qty (MT)',f2(k.overall.po_qty)],['Total Dispatched (MT)',f2(k.overall.billed)],['Total Balance (MT)',f2(k.overall.balance)],['Completion %',pc(k.overall.completion)],['PO lines',k.overall.active],['Completed / short-closed',k.overall.completed],['Pending (open)',k.overall.pending]])}</div>
+      <div class="card"><h3>B. Complaint analysis</h3>${kv([['Total Complaints',k.complaints.total],['Open',k.complaints.open],['In progress',k.complaints.in_progress],['Resolved / Closed',k.complaints.resolved],['Avg days to resolve',k.complaints.avg_days??'—'],['Vendor accepted',k.complaints.accepted],['Vendor declined',k.complaints.declined]])}</div>
+      <div class="card"><h3>C. Test report tracking</h3>${kv([['Total test entries',k.tests.total],['Reports received',k.tests.recd],['Reports pending',k.tests.pending],['Reports failed',k.tests.failed],['Avg days to receive',k.tests.avg_days??'—'],['Receipt rate',pc(k.tests.rate)]])}</div>
+    </div>
+    <div class="grid2"><div class="card"><h3>D. Customer-wise dispatch (MT)</h3><div class="tblwrap">${vt}</div></div>
+      <div class="card"><h3>E. Grade-wise dispatch (MT)</h3><div class="tblwrap">${gt}</div></div></div>`;
+}
+
+// ---------------------------------------------------------------- free-form calc sheets (grid + small formula engine)
+const GRID_NAMES={price:'Price Matrix',req:'AL REQ',patra:'Patra Pipe',gp350:'GP350',gimis:'GI MIS',hrpo:'HRPO'};
+let GKEY='price', GSEL=null, GDIRTY=false;
+const colL=i=>{let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;};
+const colI=s=>{let n=0;for(const ch of s)n=n*26+(ch.charCodeAt(0)-64);return n-1;};
+function gridOf(k){ const g=S.grids[k]=S.grids[k]||{}; g.cells=g.cells||{}; g.maxR=Math.max(g.maxR||0,20); g.maxC=Math.max(g.maxC||0,8); return g; }
+function evalGrid(g){
+  const cache={}, busy={};
+  const F={
+    SUM:(...a)=>a.flat(9).reduce((s,v)=>s+(+v||0),0), MIN:(...a)=>{const x=a.flat(9).filter(v=>v!==''&&!isNaN(+v)).map(Number);return x.length?Math.min(...x):0;},
+    MAX:(...a)=>{const x=a.flat(9).filter(v=>v!==''&&!isNaN(+v)).map(Number);return x.length?Math.max(...x):0;},
+    AVERAGE:(...a)=>{const x=a.flat(9).filter(v=>v!==''&&!isNaN(+v)).map(Number);return x.length?x.reduce((s,v)=>s+v,0)/x.length:'#DIV/0!';},
+    COUNT:(...a)=>a.flat(9).filter(v=>v!==''&&!isNaN(+v)).length, COUNTA:(...a)=>a.flat(9).filter(v=>v!=='').length,
+    IF:(c,a,b)=>c?(a===undefined?true:a):(b===undefined?false:b), IFERROR:(v,a)=>(typeof v==='string'&&v[0]==='#')||v!==v?a:v,
+    ROUND:(v,d)=>{const p=Math.pow(10,d||0);return Math.round((+v||0)*p)/p;}, ABS:v=>Math.abs(+v||0), AND:(...a)=>a.every(Boolean), OR:(...a)=>a.some(Boolean),
+    INDEX:(r,i,j)=>{const a=r.flat(9);return a[(j?j:i)-1]??'#REF!';}, MATCH:(v,r)=>{const i=r.flat(9).findIndex(x=>x==v);return i<0?'#N/A':i+1;}, TEXT:v=>String(v)
+  };
+  function raw(ref){ const c=g.cells[ref]; if(!c) return ''; if(c.f) return val(ref); return c.v===null||c.v===undefined?'':c.v; }
+  function rng(a,b){ const ma=/([A-Z]+)(\d+)/.exec(a), mb=/([A-Z]+)(\d+)/.exec(b); const out=[];
+    for(let r=+ma[2];r<=+mb[2];r++){ const row=[]; for(let c=colI(ma[1]);c<=colI(mb[1]);c++) row.push(raw(colL(c)+r)); out.push(row);} return out; }
+  function val(ref){
+    if(ref in cache) return cache[ref]; const c=g.cells[ref]; if(!c||!c.f){ return c? (c.v??'') : ''; }
+    if(busy[ref]) return '#CIRC!'; busy[ref]=1;
+    let out;
+    try{
+      const parts=String(c.f).replace(/^=/,'').replace(/_xlfn\.|_xlws\./g,'').split(/("(?:[^"]|"")*")/);
+      const js=parts.map((p,i)=>{ if(i%2) return JSON.stringify(p.slice(1,-1).replace(/""/g,'"'));
+        return p.replace(/\$?([A-Z]{1,2})\$?(\d+)\s*:\s*\$?([A-Z]{1,2})\$?(\d+)/g,'R("$1$2","$3$4")')
+          .replace(/(^|[^A-Za-z_"])\$?([A-Z]{1,2})\$?(\d+)(?![\d(])/g,'$1C("$2$3")')
+          .replace(/<>/g,'!=').replace(/([^<>!=])=(?!=)/g,'$1==').replace(/&/g,'+""+').replace(/\^/g,'**')
+          .replace(/\b([A-Z]+)\(/g,(m,n)=>F[n]?'F.'+n+'(':'BAD(');
+      }).join('');
+      if(/BAD\(/.test(js)) throw new Error('unsupported');
+      const C=r=>{const v=raw(r);return v===''?0:(isNaN(+v)||typeof v==='boolean'?v:+v);}, R=rng;
+      out=Function('F','C','R','return ('+js+');')(F,C,R);
+      if(typeof out==='string' && !/["&]/.test(c.f) && !/IF|INDEX|TEXT/i.test(c.f) && out[0]!=='#') out='#VALUE!';
+      if(typeof out==='number' && !isFinite(out)) out='#DIV/0!';
+    }catch(e){ out = (c.v!==undefined && c.v!==null && c.v!=='') ? c.v : '#ERR'; }
+    busy[ref]=0; cache[ref]=out; return out;
+  }
+  return val;
+}
+function viewSheets(){
+  const g=gridOf(GKEY); const V=evalGrid(g);
+  const head='<tr><th class="rn"></th>'+Array.from({length:g.maxC},(_,c)=>`<th>${colL(c)}</th>`).join('')+'</tr>';
+  let body='';
+  for(let r=1;r<=g.maxR;r++){ body+=`<tr><td class="rn">${r}</td>`;
+    for(let c=0;c<g.maxC;c++){ const ref=colL(c)+r, cell=g.cells[ref]; let v=cell?(cell.f?V(ref):cell.v):''; const isN=v!==''&&v!==null&&!isNaN(+v)&&typeof v!=='boolean';
+      const show= isN ? (+v).toLocaleString('en-IN',{maximumFractionDigits:2}) : (v===null||v===undefined?'':(/^\d{4}-\d{2}-\d{2}/.test(String(v))?fmtD(String(v)):String(v)));
+      body+=`<td data-r="${ref}" class="${cell&&cell.f?'f':''}${isN?' num':''}${GSEL===ref?' sel':''}" onclick="gSel('${ref}')" title="${esc(cell&&cell.f?cell.f:show)}">${esc(show)}</td>`; }
+    body+='</tr>'; }
+  const sc=GSEL&&g.cells[GSEL]; const raw=sc?(sc.f?sc.f:(sc.v??'')):'';
+  return `<div class="bar2"><h2>Price & Calculation Sheets</h2><span class="sp"></span>
+      <button class="btn" onclick="gAdd('r')">＋ Row</button><button class="btn" onclick="gAdd('c')">＋ Column</button>
+      <button class="btn pri" onclick="gSave()">Save sheet</button><span class="msg" id="gMsg">${GDIRTY?'unsaved changes':''}</span></div>
+    <div class="tabs3">${Object.keys(GRID_NAMES).map(k=>`<button class="${k===GKEY?'on':''}" onclick="gTab('${k}')">${GRID_NAMES[k]}</button>`).join('')}</div>
+    <div class="note">Works like the Excel sheet: click a cell, type a value or a formula (starting with =) in the bar, press Enter. Supported: + − × ÷, SUM, MIN, MAX, AVERAGE, IF, IFERROR, ROUND, INDEX, MATCH.</div>
+    <div class="fbar"><b>${GSEL||''}</b><input id="gIn" value="${esc(raw)}" placeholder="select a cell" onkeydown="if(event.key==='Enter'){gSet();}" ${GSEL?'':'disabled'}/><button class="btn sm" onclick="gSet()">Set</button></div>
+    <div class="gwrap"><table class="xg"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+}
+function gTab(k){ if(GDIRTY && !confirm('Discard unsaved changes on '+GRID_NAMES[GKEY]+'?')) return; GDIRTY=false; GKEY=k; GSEL=null; render(); }
+function gSel(ref){ GSEL=ref; render(); const i=$('gIn'); if(i){ i.focus(); i.select(); } }
+function gSet(){ const g=gridOf(GKEY); const t=$('gIn').value; if(!GSEL) return;
+  if(t==='') delete g.cells[GSEL]; else if(t[0]==='=') g.cells[GSEL]={f:t}; else g.cells[GSEL]={v: (t.trim()!==''&&!isNaN(+t))?+t:t};
+  GDIRTY=true; const m=/([A-Z]+)(\d+)/.exec(GSEL); const nx=m[1]+(+m[2]+1); GSEL=nx; if(+m[2]+1>g.maxR) g.maxR=+m[2]+1; render(); const i=$('gIn'); if(i) i.focus(); }
+function gAdd(w){ const g=gridOf(GKEY); if(w==='r') g.maxR+=5; else g.maxC+=1; GDIRTY=true; render(); }
+async function gSave(){ try{ await api({action:'save_grid',key:GKEY,grid:gridOf(GKEY)}); GDIRTY=false; $('gMsg').className='msg ok'; $('gMsg').textContent='✓ saved'; }catch(e){ $('gMsg').className='msg err'; $('gMsg').textContent='✗ '+e.message; } }
+
+// ---------------------------------------------------------------- import / export (SheetJS in the browser)
+function loadXLSX(){ return window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('could not load the Excel reader'));document.head.appendChild(s);}); }
+let IMP=null;
+function viewImport(){
+  const c=k=>(S.rows[k]||[]).length;
+  return `<div class="bar2"><h2>Import / Export</h2></div>
+    <div class="grid2">
+    <div class="card"><h3>Import from the Excel workbook</h3>
+      <div class="note">Choose <b>AL (FY26-28).xlsx</b>. Every sheet is read in the browser and shown below before anything is saved. Importing <b>replaces</b> the ticked sheets in the app.</div>
+      <input type="file" id="impFile" accept=".xlsx,.xlsm" onchange="readImport(this.files[0])"/>
+      <div id="impPrev" style="margin-top:10px">${IMP?impPreview():''}</div></div>
+    <div class="card"><h3>In the app now</h3>
+      <table class="imp">${[['Vendors','vendors'],['AL Plan','plan'],['Dispatch Details','dispatch'],['PO lines (MIS)','po'],['Daily entries','daily'],['Complaints','complaints'],['Test reports','tests']].map(([l,k])=>`<tr><td>${l}</td><td class="num">${c(k)}</td></tr>`).join('')}
+      ${Object.keys(GRID_NAMES).map(k=>`<tr><td>${GRID_NAMES[k]}</td><td class="num">${Object.keys((S.grids[k]||{}).cells||{}).length} cells</td></tr>`).join('')}</table>
+      <button class="btn pri" style="margin-top:10px" onclick="exportAll()">⬇ Download everything as Excel</button></div>
+    </div>`;
+}
+function impPreview(){
+  const k=Object.keys(IMP.sheets).map(s=>[s,IMP.sheets[s].length]).concat(Object.keys(IMP.grids).map(g=>['grid:'+g,Object.keys(IMP.grids[g].cells).length+' cells']));
+  return `<table class="imp">${k.map(([s,n])=>`<tr><td><label><input type="checkbox" class="impck" value="${s}" checked/> ${esc(s.startsWith('grid:')?GRID_NAMES[s.slice(5)]:s)}</label></td><td class="num">${n}</td></tr>`).join('')}</table>
+    ${IMP.warn.length?'<div class="note" style="color:var(--amber)">'+IMP.warn.map(esc).join('<br>')+'</div>':''}
+    <button class="btn pri" onclick="doImport(this)">Import ticked sheets</button> <span class="msg" id="impMsg"></span>`;
+}
+async function readImport(file){
+  if(!file) return; $('impPrev').innerHTML='<div class="empty">Reading…</div>';
+  try{
+    await loadXLSX();
+    const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellFormula:true,cellNF:true});
+    IMP=mapWorkbook(wb); $('impPrev').innerHTML=impPreview();
+  }catch(e){ $('impPrev').innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+}
+function mapWorkbook(wb){
+  const warn=[]; const sh=n=>wb.Sheets[Object.keys(wb.Sheets).find(k=>k.trim().toUpperCase()===n)];
+  const cv=(ws,ref)=>{const c=ws&&ws[ref];return c?c.v:undefined;};
+  const dt=(ws,ref)=>{const c=ws&&ws[ref]; if(!c||c.v===undefined||c.v==='') return ''; if(typeof c.v==='number'){const d=XLSX.SSF.parse_date_code(c.v);return d?d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'):'';} return isoOf(String(c.v).trim()); };
+  const tx=(ws,ref)=>{const v=cv(ws,ref);return v===undefined||v===null?'':String(v).replace(/ /g,' ').trim();};
+  const nm=(ws,ref)=>{const v=cv(ws,ref);if(v===undefined||v===null||v==='')return '';const x=+String(v).replace(/,/g,'');return isNaN(x)?'':x;};
+  const last=ws=>ws&&ws['!ref']?XLSX.utils.decode_range(ws['!ref']).e.r+1:0;
+  const out={sheets:{},grids:{},warn};
+  // VENDOR LIST
+  let ws=sh('VENDOR LIST'); if(ws){ const a=[]; for(let r=3;r<=last(ws);r++){ const name=tx(ws,'C'+r); if(!name) continue;
+    a.push({sno:nm(ws,'A'+r),code:tx(ws,'B'+r),name,area:tx(ws,'D'+r),contact:tx(ws,'E'+r),phone:tx(ws,'F'+r),email:tx(ws,'G'+r),status:tx(ws,'H'+r),remarks:tx(ws,'I'+r)}); } out.sheets.vendors=a; }
+  // AL PLAN (continuation lines inherit date + vendor from the line above)
+  ws=sh('AL PLAN'); if(ws){ const a=[]; let d='',v=''; for(let r=2;r<=last(ws);r++){ const size=tx(ws,'C'+r), ven=tx(ws,'B'+r); if(!size&&!ven) continue;
+    if(dt(ws,'A'+r)) d=dt(ws,'A'+r); if(ven) v=ven;
+    a.push({date:d,vendor:v,size,grade:tx(ws,'D'+r),tonnage:nm(ws,'E'+r),nos:nm(ws,'F'+r),remarks:tx(ws,'G'+r),planned:dt(ws,'H'+r),actual:dt(ws,'I'+r)}); } out.sheets.plan=a; }
+  // DISPATCH DETAILS (rows with no invoice are only the MIS PO list — those come from the MIS sheet)
+  ws=sh('DISPATCH DETAILS'); const disp=[]; if(ws){ let skipped=0; for(let r=2;r<=last(ws);r++){ const inv=tx(ws,'J'+r), ven=tx(ws,'A'+r), q=nm(ws,'K'+r);
+    if(!inv && !ven && q==='') { if(tx(ws,'B'+r)) skipped++; continue; }
+    disp.push({vendor:ven,material:tx(ws,'B'+r),item:tx(ws,'C'+r),po_no:tx(ws,'D'+r),po_date:dt(ws,'E'+r),grade:tx(ws,'F'+r),inv_date:dt(ws,'G'+r),inv_no:inv,qty:q,vehicle:tx(ws,'L'+r),heat:tx(ws,'M'+r),make:tx(ws,'N'+r),remarks:tx(ws,'O'+r),source:'excel'}); }
+    out.sheets.dispatch=disp; if(skipped) warn.push(skipped+' Dispatch rows had only material/PO (no invoice) — taken from the MIS sheet as PO lines instead.'); }
+  // MIS -> PO lines. Billed adjustment = workbook's Billed minus what the imported invoices add up to.
+  ws=sh('MIS'); if(ws){ const a=[]; const sumBy={}; for(const d of disp){ const k=d.material.toUpperCase()+'|'+d.po_no; sumBy[k]=(sumBy[k]||0)+(+d.qty||0); }
+    for(let r=4;r<=last(ws);r++){ const mat=tx(ws,'B'+r); if(!mat) continue; const po=tx(ws,'D'+r);
+      const billed=nm(ws,'H'+r)||0, bal=tx(ws,'I'+r).toUpperCase(), st=tx(ws,'J'+r).toUpperCase();
+      const adj=Math.round((billed-(sumBy[mat.toUpperCase()+'|'+po]||0))*1000)/1000;
+      a.push({material:mat,item:tx(ws,'C'+r),po_no:po,po_date:dt(ws,'E'+r),grade:tx(ws,'F'+r),po_qty:nm(ws,'G'+r),billed_adj:Math.abs(adj)<0.001?'':adj,
+        short_close: bal==='SC'||st.includes('SHORT'), stock:typeof cv(ws,'J'+r)==='number'?nm(ws,'J'+r):'', ctl_plan:nm(ws,'K'+r),in_transit:nm(ws,'L'+r),
+        a0_30:nm(ws,'M'+r),a31_60:nm(ws,'N'+r),a60:nm(ws,'O'+r),price:nm(ws,'P'+r),remarks:tx(ws,'R'+r)}); }
+    out.sheets.po=a; const na=a.filter(x=>x.billed_adj!=='').length; if(na) warn.push(na+' PO line(s) carry a Billed adjustment (workbook Billed ≠ sum of invoices, e.g. the +38.37 typed into a formula) — kept so the balances match the workbook.'); }
+  // DASHBOARD -> daily entries
+  ws=sh('DASHBOARD'); if(ws){ const a=[]; for(let r=2;r<=last(ws);r++){ const d=dt(ws,'A'+r); if(!d) continue;
+    a.push({date:d,po_balance:nm(ws,'B'+r),stock:nm(ws,'D'+r),cutting_plan:nm(ws,'E'+r),remarks:tx(ws,'G'+r)}); } out.sheets.daily=a; }
+  // COMPLAINT REGISTER
+  ws=sh('COMPLAINT REGISTER'); if(ws){ const a=[]; for(let r=2;r<=last(ws);r++){ if(!tx(ws,'C'+r)&&!tx(ws,'F'+r)) continue;
+    a.push({sno:nm(ws,'A'+r),date:dt(ws,'B'+r),vendor:tx(ws,'C'+r),inv_no:tx(ws,'D'+r),inv_date:dt(ws,'E'+r),description:tx(ws,'F'+r),solution:tx(ws,'G'+r),response:tx(ws,'H'+r),status:tx(ws,'I'+r),remarks:tx(ws,'J'+r)}); } out.sheets.complaints=a; }
+  // free-form sheets kept cell-for-cell (values + formulas)
+  const GMAP={'PRICE MATRIX':'price','AL REQ':'req','PATRA PIPE':'patra','GP350':'gp350','GI MIS':'gimis','HRPO':'hrpo'};
+  for(const [n,k] of Object.entries(GMAP)){ ws=sh(n); if(!ws||!ws['!ref']) continue; const R=XLSX.utils.decode_range(ws['!ref']); const cells={};
+    for(let r=R.s.r;r<=R.e.r;r++) for(let c=R.s.c;c<=R.e.c;c++){ const ref=XLSX.utils.encode_cell({r,c}); const x=ws[ref]; if(!x) continue;
+      if(x.f) cells[ref]={f:'='+x.f, v:x.v}; else if(x.v!==undefined&&x.v!==''){ let v=x.v; if(typeof v==='string') v=v.replace(/ /g,' ');
+        if(typeof v==='number' && x.z && XLSX.SSF.is_date(x.z)){ const d=XLSX.SSF.parse_date_code(v); v=d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(d.d).padStart(2,'0'); }
+        cells[ref]={v}; } }
+    out.grids[k]={cells,maxR:Math.min(R.e.r+1,400),maxC:Math.min(R.e.c+1,40)}; }
+  for(const n of ['VENDOR LIST','AL PLAN','DISPATCH DETAILS','MIS','DASHBOARD','COMPLAINT REGISTER']) if(!sh(n)) warn.push('Sheet "'+n+'" not found in this file.');
+  warn.push('MIS SUMMARY, KPIs, ChartData and the 3 graphs are not imported — the app recalculates them from the data above.');
+  return out;
+}
+async function doImport(btn){
+  const pick=[...document.querySelectorAll('.impck:checked')].map(x=>x.value);
+  if(!pick.length) return; if(!confirm('Replace these sheets in the app with the Excel data?\n\n'+pick.join(', '))) return;
+  const body={action:'import',sheets:{},grids:{}};
+  for(const p of pick){ if(p.startsWith('grid:')) body.grids[p.slice(5)]=IMP.grids[p.slice(5)]; else body.sheets[p]=IMP.sheets[p]; }
+  btn.disabled=true; $('impMsg').textContent='importing…';
+  try{ const r=await api(body); $('impMsg').className='msg ok'; $('impMsg').textContent='✓ '+Object.entries(r.imported).map(([k,v])=>k+': '+v).join(' · '); await load(); IMP=null; setTimeout(render,1500); }
+  catch(e){ $('impMsg').className='msg err'; $('impMsg').textContent='✗ '+e.message; btn.disabled=false; }
+}
+function aoaReg(key){ const cfg=REG[key]; let rows=rawRows(cfg).slice(); if(cfg.sort) rows.sort(cfg.sort);
+  return [cfg.cols.map(c=>c.l)].concat(rows.map(r=>cfg.cols.map(c=>{ const v=r[c.k]; if(c.t==='bool') return v?'Yes':''; if(c.k==='balance') return r.status==='Short closed'?'SC':r.balance; return v===null||v===undefined?'':v; }))); }
+function aoaDaily(){ return [['Date','PO Balance','Cumulative Sales','Stock','Cutting Plan','Daily Dispatch','Remarks']].concat(S.model.daily.map(r=>[r.date,r.po_balance,r.cum_sales,r.stock,r.cutting_plan,r.dispatch,r.remarks])); }
+function aoaSummary(){ const M=S.model, MON=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+  return [['Month'].concat(M.fyList.flatMap(f=>['FY '+f+' Dispatch (MT)','FY '+f+' Cumulative']))].concat(MON.map((m,i)=>[m].concat(M.fyList.flatMap(f=>[M.monthly[f][i],M.monthlyCum[f][i]])))); }
+function aoaGrid(k){ const g=gridOf(k), V=evalGrid(g); const a=[]; for(let r=1;r<=g.maxR;r++){ const row=[]; for(let c=0;c<g.maxC;c++){ const ref=colL(c)+r, x=g.cells[ref]; row.push(x?(x.f?V(ref):x.v):''); } a.push(row);} return a; }
+async function dl(sheets,name){ await loadXLSX(); const wb=XLSX.utils.book_new(); for(const [n,a] of sheets){ const ws=XLSX.utils.aoa_to_sheet(a); ws['!cols']=(a[0]||[]).map(()=>({wch:16})); XLSX.utils.book_append_sheet(wb,ws,n.slice(0,31)); } XLSX.writeFile(wb,name+'_'+S.model.today+'.xlsx'); }
+const exportReg=k=>dl([[REG[k].title,aoaReg(k)]],'AL_'+k);
+const exportDaily=()=>dl([['DASHBOARD',aoaDaily()]],'AL_daily');
+const exportSummary=()=>dl([['MIS SUMMARY',aoaSummary()]],'AL_summary');
+const exportAll=()=>dl([['VENDOR LIST',aoaReg('vendors')],['AL PLAN',aoaReg('plan')],['DISPATCH DETAILS',aoaReg('dispatch')],['MIS',aoaReg('po')],['DASHBOARD',aoaDaily()],['MIS SUMMARY',aoaSummary()],
+  ['COMPLAINT REGISTER',aoaReg('complaints')],['TEST REPORTS',aoaReg('tests')]].concat(Object.keys(GRID_NAMES).map(k=>[GRID_NAMES[k].toUpperCase(),aoaGrid(k)])),'AL_FY26-28');
+
+// ---------------------------------------------------------------- router
+function render(){
+  const v=(location.hash||'#dashboard').slice(1); if(v!==VIEW){ EDIT=null; VIEW=v; }
+  document.querySelectorAll('.psub a').forEach(a=>{ const h=a.getAttribute('href')||''; a.classList.toggle('on', h.endsWith('#'+v) || (v==='stock'&&h.endsWith('/al/index.html'))); });
+  if(!S.model){ return; }
+  let html='';
+  if(v==='dashboard') html=viewDashboard();
+  else if(v==='dispatch') html=regView('dispatch',{note:'Was the DISPATCH DETAILS sheet. FY and month are worked out from the invoice date. Billed quantities in PO Status come from here.'});
+  else if(v==='po') html=`<div class="kpis"><div class="kpi"><div class="lab">PO Qty</div><div class="val">${f2(S.model.poTot.po_qty)}</div></div><div class="kpi"><div class="lab">Billed</div><div class="val">${f2(S.model.poTot.billed)}</div></div><div class="kpi"><div class="lab">Open balance</div><div class="val">${f2(S.model.poTot.open_balance)}</div><div class="sub">${S.model.openPOs} open line(s)</div></div><div class="kpi"><div class="lab">Stock</div><div class="val">${f2(S.model.poTot.stock)}</div></div><div class="kpi"><div class="lab">Open value</div><div class="val">₹${f2(S.model.poTot.value/1e5)}<small> L</small></div></div></div>`+regView('po',{note:'Was the MIS sheet. Billed = Dispatch Details for the same material + PO no (+ Billed adj.). Tick <b>Short close</b> instead of typing “SC” over the balance.'});
+  else if(v==='daily') html=viewDaily();
+  else if(v==='summary') html=viewSummary();
+  else if(v==='kpis') html=viewKpis();
+  else if(v==='plan') html=regView('plan');
+  else if(v==='complaints') html=regView('complaints')+regView('tests',{note:'Test report tracking (feeds KPIs section C).'});
+  else if(v==='vendors') html=regView('vendors');
+  else if(v==='sheets') html=viewSheets();
+  else if(v==='import') html=viewImport();
+  else html='<div class="empty">Unknown screen</div>';
+  $('app').innerHTML=html;
+  if(v==='dashboard') drawCharts();
+  $('foot').textContent='AL Sales MIS · '+(S.rows.dispatch||[]).length+' invoices · '+(S.rows.po||[]).length+' PO lines · as of '+S.model.today;
+}
+window.addEventListener('hashchange',render);
+window.addEventListener('beforeunload',e=>{ if(GDIRTY){ e.preventDefault(); e.returnValue=''; } });
+load().then(render).catch(e=>{ $('app').innerHTML='<div class="err">Could not load the AL Sales MIS: '+esc(e.message)+'</div>'; });
+</script>
+</body></html>

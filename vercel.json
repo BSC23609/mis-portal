@@ -78,6 +78,18 @@
       "destination": "/api/index?route=wheels&fmt=planpdf"
     },
     {
+      "source": "/al-mis.png",
+      "destination": "/api/index?route=wheels&fmt=almispng"
+    },
+    {
+      "source": "/al-mis-:v(\\d+).png",
+      "destination": "/api/index?route=wheels&fmt=almispng"
+    },
+    {
+      "source": "/api/alsales",
+      "destination": "/api/alsales"
+    },
+    {
       "source": "/api/fleet",
       "destination": "/api/fleet"
     },

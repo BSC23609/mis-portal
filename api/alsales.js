@@ -1,0 +1,138 @@
+// api/alsales.js — Ashok Leyland Sales MIS backend (replaces the manual AL (FY26-28).xlsx).
+// Routes (/api/alsales):
+//   GET  ?fmt=all            -> every sheet's rows + calc grids + the computed model (MIS, summary, KPIs, charts data)
+//   GET  ?fmt=svg            -> the 3 Dashboard graphs as SVG (same picture as the emailed/WhatsApp report)
+//   POST {action:'save', sheet, row}          add / update one row (row.id = update)
+//   POST {action:'delete', sheet, id}         delete one row
+//   POST {action:'save_grid', key, grid}      save one free-form calc sheet (Price Matrix, AL REQ, Patra Pipe, GP350, GI MIS, HRPO)
+//   POST {action:'import', sheets, grids, replace:[...]}   one-shot import from the Excel (parsed in the browser)
+// Auth: when AUTH_SECRET is set (portal login on), a valid portal session cookie is required.
+// build 2026-12-01a (marker: ALSALES-1201A)
+import { neon } from "@neondatabase/serverless";
+import { ensureAlMis, loadAll, buildModel, chartsSvg, SHEETS, GRIDS } from "./_almis.js";
+
+let sql = null;
+export function _setSql(fn) { sql = fn; }           // test hook
+const getSql = () => (sql = sql || neon(process.env.DATABASE_URL));
+
+// fields kept per sheet (anything else posted is dropped)
+export const FIELDS = {
+  vendors: ["sno", "code", "name", "area", "contact", "phone", "email", "status", "remarks"],
+  plan: ["date", "vendor", "size", "grade", "tonnage", "nos", "remarks", "planned", "actual"],
+  dispatch: ["vendor", "material", "item", "po_no", "po_date", "grade", "inv_date", "inv_no", "qty", "vehicle", "heat", "make", "remarks", "source"],
+  po: ["material", "item", "po_no", "po_date", "grade", "po_qty", "billed_adj", "short_close", "stock", "ctl_plan", "in_transit", "a0_30", "a31_60", "a60", "price", "remarks"],
+  daily: ["date", "po_balance", "stock", "cutting_plan", "remarks"],
+  complaints: ["sno", "date", "vendor", "inv_no", "inv_date", "description", "solution", "response", "status", "remarks", "closed_date"],
+  tests: ["date", "vendor", "inv_no", "heat", "status", "recd_date", "remarks"]
+};
+const json = (res, code, obj) => { res.setHeader("Cache-Control", "no-store"); res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(obj)); };
+async function readBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string") { try { return JSON.parse(req.body); } catch { return {}; } }
+  let raw = ""; await new Promise(r => { req.on("data", c => raw += c); req.on("end", r); req.on("error", r); });
+  try { return JSON.parse(raw || "{}"); } catch { return {}; }
+}
+function clean(sheet, row) {
+  const o = {};
+  for (const k of FIELDS[sheet] || []) {
+    let v = row[k];
+    if (v === undefined) continue;
+    if (typeof v === "string") v = v.trim().slice(0, 2000);
+    o[k] = v;
+  }
+  return o;
+}
+
+// ---- auth (same signed cookie as the rest of the portal; see api/index.js handlerAuth) ----
+function authSecret() { return process.env.AUTH_SECRET || ""; }
+const _b64u = buf => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function hmac(body, secret) {
+  const key = await globalThis.crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return _b64u(new Uint8Array(await globalThis.crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body))));
+}
+async function currentUser(req) {
+  const s = process.env.AUTH_SECRET || process.env.CRON_SECRET || "";
+  const m = /(?:^|; )bsc_session=([^;]+)/.exec(req.headers.cookie || ""); if (!s || !m) return null;
+  const [body, sig] = decodeURIComponent(m[1]).split("."); if (!body || !sig) return null;
+  try { if (sig !== await hmac(body, s)) return null; const o = JSON.parse(Buffer.from(body.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")); if (o.exp && Date.now() > o.exp) return null; return o; } catch { return null; }
+}
+
+export default async function handler(req, res) {
+  const url = req.url || "";
+  const fmt = (/[?&]fmt=([a-z]+)/.exec(url) || [])[1] || "";
+  try {
+    const db = getSql();
+    let who = "";
+    if (authSecret()) {
+      const u = await currentUser(req);
+      const cron = process.env.CRON_SECRET && (req.headers.authorization || "") === "Bearer " + process.env.CRON_SECRET;
+      if (!u && !cron) return json(res, 401, { error: "login required" });
+      who = (u && (u.email || u.e)) || "cron";
+    }
+    await ensureAlMis(db);
+
+    if (req.method === "GET") {
+      const D = await loadAll(db);
+      const M = buildModel(D);
+      if (fmt === "svg") { res.setHeader("Content-Type", "image/svg+xml"); res.setHeader("Cache-Control", "no-store"); res.statusCode = 200; return res.end(chartsSvg(M, { header: false })); }
+      return json(res, 200, { ok: true, rows: D.rows, grids: D.grids, model: M });
+    }
+
+    if (req.method === "POST") {
+      const b = await readBody(req);
+      const act = b.action;
+      if (act === "save") {
+        if (!SHEETS.includes(b.sheet)) return json(res, 400, { error: "unknown sheet" });
+        const data = clean(b.sheet, b.row || {});
+        if (b.row && b.row.id) {
+          const r = await db`update al_mis_rows set data=${JSON.stringify(data)}::jsonb, updated_at=now(), updated_by=${who} where id=${Number(b.row.id)} and sheet=${b.sheet} returning id`;
+          if (!r.length) return json(res, 404, { error: "row not found" });
+          return json(res, 200, { ok: true, id: r[0].id });
+        }
+        const mx = await db`select coalesce(max(pos),0)+1 as p from al_mis_rows where sheet=${b.sheet}`;
+        const r = await db`insert into al_mis_rows (sheet,pos,data,updated_by) values (${b.sheet}, ${mx[0].p}, ${JSON.stringify(data)}::jsonb, ${who}) returning id`;
+        return json(res, 200, { ok: true, id: r[0].id });
+      }
+      if (act === "delete") {
+        if (!SHEETS.includes(b.sheet)) return json(res, 400, { error: "unknown sheet" });
+        await db`delete from al_mis_rows where id=${Number(b.id)} and sheet=${b.sheet}`;
+        return json(res, 200, { ok: true });
+      }
+      if (act === "save_grid") {
+        if (!GRIDS.includes(b.key)) return json(res, 400, { error: "unknown grid" });
+        await db`insert into al_mis_grid (key,grid,updated_by) values (${b.key}, ${JSON.stringify(b.grid || {})}::jsonb, ${who})
+                 on conflict (key) do update set grid=excluded.grid, updated_at=now(), updated_by=excluded.updated_by`;
+        return json(res, 200, { ok: true });
+      }
+      if (act === "import") {
+        // replace the chosen sheets wholesale with the rows parsed from the workbook
+        const out = {};
+        const sheets = b.sheets || {};
+        for (const s of Object.keys(sheets)) {
+          if (!SHEETS.includes(s)) continue;
+          const rows = (sheets[s] || []).map(r => clean(s, r));
+          await db`delete from al_mis_rows where sheet=${s}`;
+          // insert in chunks (one statement per chunk) to stay well inside the 10 s function limit
+          for (let i = 0; i < rows.length; i += 200) {
+            const chunk = rows.slice(i, i + 200).map((r, j) => ({ pos: i + j + 1, data: r }));
+            await db`insert into al_mis_rows (sheet,pos,data,updated_by)
+                     select ${s}, (x->>'pos')::int, x->'data', ${who} from jsonb_array_elements(${JSON.stringify(chunk)}::jsonb) x`;
+          }
+          out[s] = rows.length;
+        }
+        const grids = b.grids || {};
+        for (const k of Object.keys(grids)) {
+          if (!GRIDS.includes(k)) continue;
+          await db`insert into al_mis_grid (key,grid,updated_by) values (${k}, ${JSON.stringify(grids[k] || {})}::jsonb, ${who})
+                   on conflict (key) do update set grid=excluded.grid, updated_at=now(), updated_by=excluded.updated_by`;
+          out["grid:" + k] = Object.keys((grids[k] || {}).cells || {}).length + " cells";
+        }
+        return json(res, 200, { ok: true, imported: out });
+      }
+      return json(res, 400, { error: "unknown action" });
+    }
+    return json(res, 405, { error: "method not allowed" });
+  } catch (e) {
+    return json(res, 500, { error: String(e && e.message || e) });
+  }
+}
