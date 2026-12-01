@@ -1619,18 +1619,24 @@ async function handlerWheels(req, res){
       }
       // Ashok Leyland STOCK STATEMENT WhatsApp — test send (reuses the AL image template)
       if (body.al_stmt_whatsapp_test) {
-        const tmpl = process.env.AL_STMT_WA_TEMPLATE || process.env.AL_WA_TEMPLATE;
-        if (!tmpl) return json(res, 200, { ok: true, skipped: "AL_STMT_WA_TEMPLATE not set on server (create the 'currently_held_stock_status' template and set the env var)" });
+        const primary  = process.env.AL_STMT_WA_TEMPLATE || process.env.AL_WA_TEMPLATE;
+        const fallback = process.env.AL_WA_TEMPLATE;   // the already-approved AL stock template
+        if (!primary) return json(res, 200, { ok: true, skipped: "No WhatsApp template set (need AL_STMT_WA_TEMPLATE or AL_WA_TEMPLATE)" });
         if (!watiBase() || !watiKey()) return json(res, 200, { ok: true, skipped: "WATI not configured on server (need WATI_API_URL + token)" });
         let num = String(body.al_wa_test_to || "").trim();
         if (!num) { const recips = await wheelsRecipients(); num = recipientMobiles(recips, "al_wa")[0] || ""; }
         if (!num) return json(res, 200, { ok: true, skipped: "no test number (enter one or tick an Ashok Leyland WhatsApp recipient first)" });
         const base = (process.env.PUBLIC_URL || `https://${req.headers.host}`).replace(/\/$/, "");
         const url = base + "/al-statement-" + Date.now() + ".png";
-        await renderAndCachePng("alstmt").catch(()=>{});
-        const sent = [];
-        try { const r = await send(num, tmpl, [{ name: "report", value: url }, { name: "1", value: waToday() }]); sent.push({ num, ...(r || { ok: true }) }); } catch (e) { sent.push({ num, error: String(e.message || e) }); }
-        return json(res, 200, { ok: true, url, template: tmpl, sent });
+        const params = [{ name: "report", value: url }, { name: "1", value: waToday() }];
+        let usedTmpl = primary, r = null, primaryErr = null;
+        try { r = await send(num, primary, params); }
+        catch (e1) {
+          primaryErr = String(e1.message || e1);
+          if (fallback && fallback !== primary) { usedTmpl = fallback; try { r = await send(num, fallback, params); } catch (e2) { return json(res, 200, { ok: true, template: primary, url, sent: [{ num, error: String(e2.message || e2), also_tried: primary + " → " + primaryErr }] }); } }
+          else { return json(res, 200, { ok: true, template: primary, url, sent: [{ num, error: primaryErr }] }); }
+        }
+        return json(res, 200, { ok: true, url, template: usedTmpl, fell_back: usedTmpl !== primary ? ("primary '" + primary + "' failed: " + primaryErr) : undefined, sent: [{ num, ...(r || { ok: true }) }] });
       }
       // Ashok Leyland STOCK STATEMENT email — test send
       if (body.al_stmt_mail_test) {
