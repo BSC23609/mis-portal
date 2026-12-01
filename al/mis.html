@@ -102,7 +102,7 @@ const REG = {
     {k:'material',l:'Material No.'},{k:'item',l:'Item',wrap:1},{k:'po_no',l:'PO No.'},{k:'po_date',l:'PO Dt.',t:'date'},{k:'grade',l:'Grade',t:'sel',o:()=>GRADES},
     {k:'po_qty',l:'PO Qty',t:'num',sum:1},{k:'billed',l:'Billed',calc:1,t:'num',sum:1,title:'From Dispatch Details (material + PO no) + adjustment'},
     {k:'billed_adj',l:'Billed adj.',t:'num',title:'Manual correction added to Billed (e.g. billed in an earlier FY)'},
-    {k:'balance',l:'Balance',calc:1,t:'num',fmt:r=>r.status==='Short closed'?'<span class="st sc">SC</span>':(r.status==='Completed'?'<span class="st done">0</span>':'<b>'+f2(r.balance)+'</b>')},
+    {k:'balance',l:'Balance',calc:1,t:'num',sum:1,sumv:r=>r.status==='Open'?(+r.balance||0):0,fmt:r=>r.status==='Short closed'?'<span class="st sc">SC</span>':(r.status==='Completed'?'<span class="st done">0</span>':'<b>'+f2(r.balance)+'</b>')},
     {k:'short_close',l:'Short close',t:'bool'},{k:'stock',l:'Stock',t:'num',sum:1},{k:'ctl_plan',l:'CTL Plan',t:'num',sum:1},{k:'in_transit',l:'In Transit',t:'num',sum:1},
     {k:'a0_30',l:'0-30 Days',t:'num',sum:1},{k:'a31_60',l:'31-60 Days',t:'num',sum:1},{k:'a60',l:'>60 Days',t:'num',sum:1},
     {k:'bal_less_stock',l:'Bal − Stock',calc:1,t:'num'},{k:'price',l:'Price (₹/MT)',t:'num'},{k:'value',l:'Open Value (₹)',calc:1,t:'num',sum:1},{k:'remarks',l:'Remarks',wrap:1}],
@@ -150,7 +150,7 @@ function regView(key, opt={}){
   for(const k of fl) if(q[k]) rows=rows.filter(r=>String(r[k]??'')===q[k]);
   if(key==='po' && q.openOnly!==false) rows=rows.filter(r=>r.status==='Open'&&r.balance>0);
   if(q.s){ const s=q.s.toLowerCase(); rows=rows.filter(r=>cfg.cols.some(c=>String(r[c.k]??'').toLowerCase().includes(s))); }
-  const tot={}; for(const c of cfg.cols) if(c.sum) tot[c.k]=rows.reduce((a,r)=>a+(r.cancelled?0:(+r[c.k]||0)),0);
+  const tot={}; for(const c of cfg.cols) if(c.sum) tot[c.k]=rows.reduce((a,r)=>a+(r.cancelled?0:(c.sumv?c.sumv(r):(+r[c.k]||0))),0);
   const lim=q.all?rows.length:Math.min(rows.length,300);
   const head=cfg.cols.map(c=>`<th class="${c.t==='num'?'num':''}${cfg.markSrc?(c.calc?' src-auto':' src-entry'):''}" title="${cfg.markSrc?(c.calc?'Auto — calculated by the app':'User entry')+(c.title?' · ':''):''}${esc(c.title||'')}">${esc(c.l)}${cfg.markSrc&&c.calc?' <span class="autotag">auto</span>':''}</th>`).join('')+'<th></th>';
   const addRow = EDIT && EDIT.key===key && EDIT.id==='new' ? `<tr class="edit">${cfg.cols.map(c=>'<td>'+inputHtml(c,EDIT.seed||{})+'</td>').join('')}<td class="act"><button class="btn sm pri" onclick="saveEdit()">Save</button> <button class="btn sm" onclick="cancelEdit()">Cancel</button></td></tr>` : '';
