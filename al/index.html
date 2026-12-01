@@ -62,7 +62,7 @@
   .bdg-sold{background:#eceff3;color:#475569}
   .bdg-closed{background:#f1f3f5;color:#8a94a0}
   /* ---- per-coil tracker table ---- */
-  .trktbl{border-collapse:collapse;width:100%;table-layout:fixed;font-size:12.5px}
+  .trktbl{border-collapse:collapse;width:100%;min-width:1680px;table-layout:fixed;font-size:12px}
   .trktbl th,.trktbl td{padding:6px 10px;white-space:nowrap;border-bottom:1px solid var(--line,#eef1f5);text-align:left;vertical-align:top}
   .trktbl th.num,.trktbl td.num{text-align:right}
   .trktbl thead th{background:#f4f7fb;color:var(--ink);font-weight:700;border-bottom:1px solid #d7dde6}
@@ -284,6 +284,8 @@ async function loadStmt(){
 
 const fdmy=s=>{const m=String(s||'').slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}-${m[2]}-${m[1]}`:'';};
 const trkBadge=s=>({'Coil in stock':'instock','In stock (cut)':'cut','In stock':'instock','Partly sold':'partly','Sold out':'sold','Closed':'closed'}[s]||'closed');
+// pieces from the item name's THKxWIDTHxLENGTH (SAP U_Length is blank); CTL/no-length -> null
+const pcsOf=(name,qty)=>{const m=String(name||'').match(/(\d+(?:\.\d+)?)X(\d+)X(\d+)/i);if(!m)return null;const per=(+m[1])*(+m[2])*(+m[3])*7.85e-9;return per>0?Math.round(qty/per):null;};
 
 function drawStmt(){
   if(!STMT.length && !STMT_LOADED) return;
@@ -303,6 +305,9 @@ function drawStmt(){
     const grade=coil?coil.Grade:(prod[0]?prod[0].Grade:'');
     const producedTot=prod.reduce((s,r)=>s+r.Qty,0);
     const soldTot=sales.reduce((s,r)=>s+r.Qty,0);
+    const producedPcs=prod.reduce((s,r)=>s+(pcsOf(r.ItemName,r.Qty)||0),0);
+    const soldPcs=sales.reduce((s,r)=>s+(pcsOf(r.ItemName,r.Qty)||0),0);
+    const coilPcs=coil?1:null;
     const balance=g.reduce((s,r)=>s+r.OnHand,0);
     const ag=ageDays(recvDate); const aging=(ag==null?-1:ag);
     const e=0.01; let status;
@@ -312,7 +317,7 @@ function drawStmt(){
     else if(producedTot>e && soldTot<=e) status='In stock (cut)';
     else if(balance>e) status='In stock';
     else status='Closed';
-    recs.push({coilNo:(coil?coil.CoilNo:(g[0].CoilNo||'—')),recvDate,coilItem,grade,coilQty,prod,sales,producedTot,soldTot,balance,aging,status});
+    recs.push({coilNo:(coil?coil.CoilNo:(g[0].CoilNo||'—')),recvDate,coilItem,grade,coilQty,coilPcs,prod,sales,producedTot,soldTot,producedPcs,soldPcs,balance,aging,status});
   });
 
   const inhouse=$('inhouse2') ? $('inhouse2').checked : false;
@@ -338,16 +343,18 @@ function drawStmt(){
     <div class="kpi"><div class="lab">Balance on-hand (MT)</div><div class="val">${fMT(sum(list,r=>r.balance))}</div></div>`;
 
   let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl trktbl">`
-    +`<colgroup><col style="width:8%"><col style="width:6.5%"><col style="width:11%"><col style="width:6%">`
-    +`<col style="width:6.5%"><col style="width:12%"><col style="width:6%">`
-    +`<col style="width:6.5%"><col style="width:12%"><col style="width:6%">`
-    +`<col style="width:7%"><col style="width:4.5%"><col style="width:8%"></colgroup><thead>`
-    +`<tr class="grp"><th colspan="4">GRPO — coil received</th><th colspan="3" class="bsep">Production — cut to sheets / plates</th><th colspan="3" class="bsep">Sales</th>`
-    +`<th rowspan="2" class="num bsep">Balance (MT)</th><th rowspan="2" class="num">Aging</th><th rowspan="2">Status</th></tr>`
-    +`<tr><th class="coil">Coil No</th><th class="num">Date</th><th>Item</th><th class="num">Qty (MT)</th>`
-    +`<th class="num bsep">Date</th><th>Cut item</th><th class="num">Qty (MT)</th>`
-    +`<th class="num bsep">Date</th><th>Customer</th><th class="num">Qty (MT)</th></tr></thead><tbody>`;
-  if(!list.length){ h+=`<tr><td colspan="13"><div class="empty">No coils for this filter.</div></td></tr>`; }
+    +`<colgroup><col style="width:7%">`
+    +`<col style="width:5%"><col style="width:9%"><col style="width:5%"><col style="width:3.5%">`
+    +`<col style="width:5%"><col style="width:9%"><col style="width:5%"><col style="width:3.5%">`
+    +`<col style="width:5%"><col style="width:9%"><col style="width:5%"><col style="width:3.5%">`
+    +`<col style="width:5%"><col style="width:3.5%">`
+    +`<col style="width:3.5%"><col style="width:6%"></colgroup><thead>`
+    +`<tr class="grp"><th rowspan="2" class="coil">Coil No</th><th colspan="4">GRPO — coil received</th><th colspan="4" class="bsep">Production — cut to sheets / plates</th><th colspan="4" class="bsep">Sales</th><th colspan="2" class="bsep num">Balance / Difference</th><th rowspan="2" class="num bsep">Aging</th><th rowspan="2">Status</th></tr>`
+    +`<tr><th class="num">Date</th><th>Item</th><th class="num">Qty (MT)</th><th class="num">Pcs</th>`
+    +`<th class="num bsep">Date</th><th>Cut item</th><th class="num">Qty (MT)</th><th class="num">Pcs</th>`
+    +`<th class="num bsep">Date</th><th>Customer</th><th class="num">Qty (MT)</th><th class="num">Pcs</th>`
+    +`<th class="num bsep">Qty (MT)</th><th class="num">Pcs</th></tr></thead><tbody>`;
+  if(!list.length){ h+=`<tr><td colspan="17"><div class="empty">No coils for this filter.</div></td></tr>`; }
   list.forEach(rc=>{
     const bh=Math.max(rc.prod.length, rc.sales.length, 1);
     for(let i=0;i<bh;i++){
@@ -356,16 +363,19 @@ function drawStmt(){
         h+=`<td class="coil" rowspan="${bh}">${esc(rc.coilNo)}</td>`
          + `<td class="num" rowspan="${bh}">${fdmy(rc.recvDate)}</td>`
          + `<td class="it" rowspan="${bh}" title="${esc(rc.coilItem)}">${esc(rc.coilItem)}<div class="muted">${esc(rc.grade)}</div></td>`
-         + `<td class="num" rowspan="${bh}"><b>${rc.coilQty?fMT(rc.coilQty):'—'}</b></td>`;
+         + `<td class="num" rowspan="${bh}"><b>${rc.coilQty?fMT(rc.coilQty):'—'}</b></td>`
+         + `<td class="num" rowspan="${bh}">${rc.coilPcs!=null?rc.coilPcs:''}</td>`;
       }
-      if(i<rc.prod.length){ const p=rc.prod[i];
-        h+=`<td class="num bsep">${fdmy(p.Date)}</td><td class="it" title="${esc(p.ItemName)}">${esc(p.ItemName)}</td><td class="num">${fMT(p.Qty)}</td>`;
-      } else { h+=`<td class="bsep"></td><td></td><td></td>`; }
-      if(i<rc.sales.length){ const s=rc.sales[i];
-        h+=`<td class="num bsep">${fdmy(s.Date)}</td><td class="cust">${esc(s.Customer)}</td><td class="num">${fMT(s.Qty)}</td>`;
-      } else { h+=`<td class="bsep"></td><td></td><td></td>`; }
+      if(i<rc.prod.length){ const p=rc.prod[i]; const pc=pcsOf(p.ItemName,p.Qty);
+        h+=`<td class="num bsep">${fdmy(p.Date)}</td><td class="it" title="${esc(p.ItemName)}">${esc(p.ItemName)}</td><td class="num">${fMT(p.Qty)}</td><td class="num">${pc==null?'':pc}</td>`;
+      } else { h+=`<td class="bsep"></td><td></td><td></td><td></td>`; }
+      if(i<rc.sales.length){ const s=rc.sales[i]; const pc=pcsOf(s.ItemName,s.Qty);
+        h+=`<td class="num bsep">${fdmy(s.Date)}</td><td class="cust">${esc(s.Customer)}</td><td class="num">${fMT(s.Qty)}</td><td class="num">${pc==null?'':pc}</td>`;
+      } else { h+=`<td class="bsep"></td><td></td><td></td><td></td>`; }
       if(i===0){
+        const balPcs=(rc.producedPcs||rc.soldPcs)?(rc.producedPcs-rc.soldPcs):'';
         h+=`<td class="num bal bsep${rc.balance>0.0005?'':' zero'}" rowspan="${bh}"><b>${fMT(rc.balance)}</b></td>`
+         + `<td class="num bal${(typeof balPcs==='number'&&balPcs>0)?'':' zero'}" rowspan="${bh}"><b>${balPcs===''?'':balPcs}</b></td>`
          + `<td class="num" rowspan="${bh}">${rc.aging>=0?rc.aging:''}</td>`
          + `<td rowspan="${bh}"><span class="bdg bdg-${trkBadge(rc.status)}">${esc(rc.status)}</span></td>`;
       }
