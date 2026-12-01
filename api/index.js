@@ -2678,27 +2678,27 @@ function alStmtSvg(M){
   const GC="#c4d0da", SEP="#9fb3c4";
   const fdmy2=s=>{const m=String(s||"").slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?(m[3]+"-"+m[2]+"-"+m[1]):"";};
   const cut=(s,n)=>{s=String(s||"");return s.length>n?s.slice(0,n-1)+"…":s;};
-  // columns: Coil No | GRPO(Date,Item,Qty,Pcs) | Production(Date,Cut item,Qty,Pcs) | Sales(Date,Customer)
+  // compact one row per coil: Coil No | GRPO(Date,Item,Qty) | Production(Pcs,Tons) | Scrap | Sales(Pcs,Tons) | Difference(Pcs,Tons) | Aging | Status
   const C=[
-    {k:"coil", t:"",          w:126, align:"l", g:"coil"},
-    {k:"gDate",t:"Date",      w:74,  align:"l", g:"grpo"},
-    {k:"gItem",t:"Item",      w:188, align:"l", g:"grpo"},
-    {k:"gQty", t:"Qty (MT)",  w:70,  align:"r", g:"grpo"},
-    {k:"gPcs", t:"Pcs",       w:44,  align:"r", g:"grpo"},
-    {k:"pDate",t:"Date",      w:74,  align:"l", g:"prod"},
-    {k:"pItem",t:"Cut item",  w:176, align:"l", g:"prod"},
-    {k:"pQty", t:"Qty (MT)",  w:70,  align:"r", g:"prod"},
-    {k:"pPcs", t:"Pcs",       w:44,  align:"r", g:"prod"},
-    {k:"sDate",t:"Date",      w:74,  align:"l", g:"sale"},
-    {k:"sCust",t:"Customer",  w:170, align:"l", g:"sale"},
-    {k:"dPcs", t:"Bal Pcs",   w:56,  align:"r", g:"diff"},
-    {k:"dMt",  t:"Bal MT",    w:72,  align:"r", g:"diff"},
+    {k:"coil", t:"Coil No",   w:128, align:"l", g:"coil"},
+    {k:"gDate",t:"Date",      w:78,  align:"l", g:"grpo"},
+    {k:"gItem",t:"Item",      w:194, align:"l", g:"grpo"},
+    {k:"gQty", t:"Qty (MT)",  w:74,  align:"r", g:"grpo"},
+    {k:"pPcs", t:"Pcs",       w:52,  align:"r", g:"prod"},
+    {k:"pMt",  t:"Tons",      w:72,  align:"r", g:"prod"},
+    {k:"scr",  t:"Scrap (MT)",w:72,  align:"r", g:"scr"},
+    {k:"sPcs", t:"Pcs",       w:52,  align:"r", g:"sale"},
+    {k:"sMt",  t:"Tons",      w:72,  align:"r", g:"sale"},
+    {k:"dPcs", t:"Pcs",       w:52,  align:"r", g:"diff"},
+    {k:"dMt",  t:"Tons",      w:72,  align:"r", g:"diff"},
+    {k:"age",  t:"Aging",     w:52,  align:"r", g:"meta"},
+    {k:"stat", t:"Status",    w:104, align:"l", g:"meta"},
   ];
   let x=16; C.forEach(c=>{c.x=x;x+=c.w;}); const col=k=>C.find(c=>c.k===k);
   const tw=x-16; const W=tw+32;
   const put=(c,yy,s,o)=>{ if(c.align==="r") txt(c.x+c.w-6,yy,s,{...o,anchor:"end"}); else txt(c.x+6,yy,s,o); };
-  // group boundaries (vertical separators sit before these columns)
-  const sepX=[col("gDate").x, col("pDate").x, col("sDate").x, col("dPcs").x];
+  const span2=["coil","scr","age","stat"];                 // single columns that span both header tiers
+  const sepX=[col("gDate").x, col("pPcs").x, col("scr").x, col("sPcs").x, col("dPcs").x, col("age").x, col("stat").x];
   // --- title ---
   rect(0,0,W,36,"#2f9fe0"); txt(W/2,24,"ASHOK LEYLAND — STOCK STATEMENT (IN-HOUSE)",{size:17,bold:true,fill:"#ffffff",anchor:"middle"});
   let y=50;
@@ -2708,62 +2708,45 @@ function alStmtSvg(M){
   const gridTop=y; const h1=22, h2=20;
   rect(16,y,tw,h1,"#d3e3f2");            // group tier
   rect(16,y+h1,tw,h2,"#e7f0f8");         // sub tier
-  // coil header spans both tiers
-  txt(col("coil").x+6,y+ (h1+h2)/2 +4,"Coil No",{size:11,bold:true,fill:"#15314e"});
+  span2.forEach(k=>{ const c=col(k); const lx=c.align==="r"?c.x+c.w-6:c.x+6; txt(lx,y+(h1+h2)/2+4,c.t,{size:10.5,bold:true,fill:"#15314e",anchor:c.align==="r"?"end":"start"}); });
   const grpSpan=(g,label)=>{ const cc=C.filter(c=>c.g===g); const x0=cc[0].x, x1=cc[cc.length-1].x+cc[cc.length-1].w; txt((x0+x1)/2,y+15,label,{size:11,bold:true,fill:"#15314e",anchor:"middle"}); };
   grpSpan("grpo","GRPO — coil received");
-  grpSpan("prod","Production — cut to sheets / plates");
+  grpSpan("prod","Production");
   grpSpan("sale","Sales");
   grpSpan("diff","Difference (Balance)");
-  C.filter(c=>c.g!=="coil").forEach(c=>put(c,y+h1+15,c.t,{size:10,bold:true,fill:"#2a3a4a"}));
+  C.filter(c=>!span2.includes(c.k)).forEach(c=>put(c,y+h1+15,c.t,{size:10,bold:true,fill:"#2a3a4a"}));
   y+=h1+h2;
   const bodyTop=y, rH=24;
-  const seps=[gridTop, bodyTop];        // horizontal lines (header bottom + each block bottom)
+  const seps=[gridTop, bodyTop];
   if(!M.list.length){ txt(22,y+15,"No in-house stock.",{size:11,fill:"#888"}); y+=rH; seps.push(y); }
   M.list.forEach((r,ri)=>{
-    const prodN=r.prodLines.length + (r.scrap>0.0005?1:0);
-    const blockRows=Math.max(1, prodN, r.saleLines.length);
-    const blockH=blockRows*rH, by=y;
-    if(ri%2) rect(16,by,tw,blockH,"#f7fafc");
-    // Coil No (top of block)
+    const by=y;
+    if(ri%2) rect(16,by,tw,rH,"#f7fafc");
+    if(r.scrap>0.0005) rect(col("scr").x,by,col("scr").w,rH,"#fdf1d8");   // tint scrap cell
     put(col("coil"),by+15,cut(r.coilNo,19),{size:10.5,bold:true,fill:"#12304d"});
-    // GRPO (top row only)
-    put(col("gDate"),by+14,fdmy2(r.recvDate),{size:10,fill:"#1a2233"});
-    put(col("gItem"),by+12,cut(r.coilItem,27),{size:10,fill:"#1a2233"});
-    if(r.grade) put(col("gItem"),by+21,cut(r.grade,30),{size:7.5,fill:"#8a94a0"});
-    put(col("gQty"),by+14,(r.coilQty?f3IN(r.coilQty):"—"),{size:10,bold:true,fill:"#1a2233"});
-    put(col("gPcs"),by+14,(r.coilPcs!=null?String(r.coilPcs):""),{size:10,fill:"#1a2233"});
-    // Production lines
-    r.prodLines.forEach((p,i)=>{ const ry=by+i*rH;
-      put(col("pDate"),ry+15,fdmy2(p.date),{size:10,fill:"#1a2233"});
-      put(col("pItem"),ry+15,cut(p.item,25),{size:10,fill:"#1a2233"});
-      put(col("pQty"),ry+15,(p.qty?f3IN(p.qty):""),{size:10,fill:"#1a2233"});
-      put(col("pPcs"),ry+15,(p.pcs!=null?String(p.pcs):""),{size:10,fill:"#1a2233"});
-    });
-    // Scrap / cutting loss row (amber) after production lines
-    if(r.scrap>0.0005){ const ry=by+r.prodLines.length*rH;
-      rect(col("pDate").x,ry,col("pPcs").x+col("pPcs").w-col("pDate").x,rH,"#fdf1d8");
-      txt(col("pItem").x+6,ry+15,"Scrap / cutting loss",{size:9.5,italic:true,fill:"#9a6a00"});
-      txt(col("pQty").x+col("pQty").w-6,ry+15,f3IN(r.scrap),{size:9.5,italic:true,fill:"#9a6a00",anchor:"end"});
-    }
-    // Sales lines
-    r.saleLines.forEach((s,i)=>{ const ry=by+i*rH;
-      put(col("sDate"),ry+15,fdmy2(s.date),{size:10,fill:"#1a2233"});
-      put(col("sCust"),ry+15,cut(s.customer,25),{size:10,fill:"#1a2233"});
-    });
-    // Difference (Balance) — per coil, shown on the block's top row
-    put(col("dPcs"),by+14,(r.balPcs?String(r.balPcs):""),{size:10,bold:true,fill:(r.balPcs>0?"#1e63c7":"#8a94a0")});
-    put(col("dMt"),by+14,f3IN(r.balance),{size:10,bold:true,fill:(r.balance>0.0005?"#1e63c7":"#8a94a0")});
-    y+=blockH; seps.push(y);
+    put(col("gDate"),by+15,fdmy2(r.recvDate),{size:10,fill:"#1a2233"});
+    put(col("gItem"),by+13,cut(r.coilItem,29),{size:10,fill:"#1a2233"});
+    if(r.grade) put(col("gItem"),by+22,cut(r.grade,32),{size:7.5,fill:"#8a94a0"});
+    put(col("gQty"),by+15,(r.coilQty?f3IN(r.coilQty):"—"),{size:10,bold:true,fill:"#1a2233"});
+    put(col("pPcs"),by+15,(r.producedPcs||""),{size:10,fill:"#1a2233"});
+    put(col("pMt"),by+15,(r.producedTot?f3IN(r.producedTot):""),{size:10,fill:"#1a2233"});
+    if(r.scrap>0.0005) put(col("scr"),by+15,f3IN(r.scrap),{size:9.5,italic:true,fill:"#9a6a00"});
+    put(col("sPcs"),by+15,(r.soldPcs||""),{size:10,fill:"#1a2233"});
+    put(col("sMt"),by+15,(r.soldTot?f3IN(r.soldTot):""),{size:10,fill:"#1a2233"});
+    put(col("dPcs"),by+15,(r.balPcs?String(r.balPcs):""),{size:10,bold:true,fill:(r.balPcs>0?"#1e63c7":"#8a94a0")});
+    put(col("dMt"),by+15,f3IN(r.balance),{size:10,bold:true,fill:(r.balance>0.0005?"#1e63c7":"#8a94a0")});
+    put(col("age"),by+15,(r.aging>=0?String(r.aging):""),{size:10,fill:"#1a2233"});
+    put(col("stat"),by+15,cut(r.status,16),{size:9.5,fill:"#333"});
+    y+=rH; seps.push(y);
   });
-  // grid: horizontal block separators, vertical lines
+  // grid
   seps.forEach(yy=>line(16,yy,tw,1,GC));
   C.forEach(c=>{ const dark=sepX.includes(c.x); line(c.x,gridTop,1,y-gridTop,dark?SEP:GC); });
   line(16+tw,gridTop,1,y-gridTop,GC);
-  line(16,gridTop+h1,tw,1,GC);          // line between the two header tiers
+  line(16,bodyTop,tw,1,SEP);             // divider under the full header (above the first data row)
   els.push(`<rect x="16" y="${gridTop}" width="${tw}" height="${y-gridTop}" fill="none" stroke="${SEP}" stroke-width="1"/>`);
   const H=y+26;
-  txt(16,H-9,"Computer-generated · Bharat Steel (Chennai) Pvt. Ltd. · In-house coils: GRPO received → production (cut to sheets/plates, +scrap) → sales.  As on "+M.asof,{size:8.5,fill:"#999"});
+  txt(16,H-9,"Computer-generated · Bharat Steel (Chennai) Pvt. Ltd. · In-house coils: received → produced (+scrap) → sold → balance.  As on "+M.asof,{size:8.5,fill:"#999"});
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#ffffff"/>${els.join("")}</svg>`;
 }
 async function buildAlStmtPng(){
