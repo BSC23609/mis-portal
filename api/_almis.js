@@ -107,12 +107,8 @@ export function buildModel(D, today) {
       dispatch: q, cum_sales: cum, remarks: e.remarks || "" });
   }
 
-  // ---- TREND CHART window: exactly the workbook's ChartData FILTER rule ----
-  const day = +today.slice(8, 10);
-  let tFrom, tTo;  // inclusive
-  if (day === 1) { tFrom = prevMonthStart(today); tTo = addDays(today, -1); }
-  else if (day === 2) { tFrom = addDays(monthStart(today), -1); tTo = addDays(today, -1); }
-  else { tFrom = monthStart(today); tTo = addDays(today, -1); }
+  // ---- TREND CHART window: the current month only, 1st -> today (starts fresh every month, as the user's Excel does)
+  const tFrom = monthStart(today), tTo = today;
   const trend = daily.filter(r => r.date >= tFrom && r.date <= tTo);
 
   // ---- MIS SUMMARY: month-wise per FY + daily cumulative grid ----
@@ -126,7 +122,9 @@ export function buildModel(D, today) {
   // FY chart: cumulative through the current month only
   const fyStartYear = 2000 + parseInt(curFY.slice(0, 2), 10);
   const curIdx = FY_MONTHS.indexOf(MON3[+today.slice(5, 7) - 1]);
-  const fyChart = FY_MONTHS.map((m, i) => ({ month: m, cum: i <= curIdx ? monthlyCum[curFY][i] : null }));
+  // FY chart: completed months only (the running month joins once it is over); in April show April so far
+  const fyUpto = curIdx === 0 ? 0 : curIdx - 1;
+  const fyChart = FY_MONTHS.map((m, i) => ({ month: m, cum: i <= fyUpto ? monthlyCum[curFY][i] : null }));
   // daily grid: rows 1..31 x 12 FY months, value = dispatch that day ("" after today / invalid date)
   const dailyGrid = { fy: curFY, days: [] };
   for (let dd = 1; dd <= 31; dd++) {
@@ -275,13 +273,13 @@ export function chartsSvg(M, opt = {}) {
   ], { rotate: true, labelAll: true, lblSize: 9 }));
   y += H1 + 16;
   // 2. DAILY CUMULATIVE SALES (last 3 months)
-  const cols = ["#2e75b6", "#c0392b", "#8db33c"];
+  const cols = ["#c0504d", "#9bbb59", "#7b5ea7"];   // oldest red, previous green, current purple (as in the workbook)
   el.push(linePanel(20, y, P, H2, "DAILY CUMULATIVE SALES", Array.from({ length: 31 }, (_, i) => String(i + 1)),
-    M.cumMonths.map((m, i) => ({ name: m.label + " " + m.key.slice(0, 4), color: cols[i], marker: i === 2 ? "circle" : "none", labels: i === 2, lastLabel: true, vals: m.pts })),
+    M.cumMonths.map((m, i) => ({ name: m.label, color: cols[i], marker: i === 2 ? "circle" : "none", labels: i === 2, vals: m.pts })),
     { labelAll: true, maxLabels: 31, lblSize: 9.5 }));
   y += H2 + 16;
   // 3. FISCAL YEAR (cumulative)
-  el.push(linePanel(20, y, P, H3, "FISCAL YEAR " + M.fy + " (CUMULATIVE)", FY_MONTHS, [
+  el.push(linePanel(20, y, P, H3, "FISCAL YEAR", FY_MONTHS, [
     { name: "FY " + M.fy + " Cumulative (MT)", color: "#2e75b6", marker: "circle", vals: M.fyChart.map(p => p.cum) }
   ], { labelAll: true, lblSize: 11 }));
   y += H3 + 12;

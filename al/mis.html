@@ -184,7 +184,7 @@ function viewDashboard(){
       <div class="kpi"><div class="lab">Stock (latest entry)</div><div class="val">${h.stock===null?'—':f2(h.stock)} <small>MT</small></div></div>
       <div class="kpi"><div class="lab">Complaints open</div><div class="val">${k.complaints.open+k.complaints.in_progress}</div><div class="sub">${k.complaints.total} total</div></div>
     </div>
-    <div class="note">Trend chart window follows the workbook rule: this month up to yesterday (on the 1st it shows last month). PO Balance and Stock come from <a href="#daily">Daily Entry</a> (blank days carry the last value; today's PO balance is filled automatically from PO Status).</div>
+    <div class="note">Every month the graphs move on by themselves: the Trend chart starts again on the 1st and shows this month up to today, Daily Cumulative Sales shows this month and the two before it, and Fiscal Year shows the completed months. PO Balance and Stock come from <a href="#daily">Daily Entry</a> (blank days carry the last value; today's PO balance is filled automatically from PO Status).</div>
     <div class="card" id="chartBox" style="padding:6px"><div class="empty">Drawing graphs…</div></div>`;
 }
 async function drawCharts(){
