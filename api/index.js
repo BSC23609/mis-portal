@@ -1020,7 +1020,7 @@ async function buildAlMisPng(){
   const r=new Resvg(almisSvg(M,{report:true}), { fitTo:{ mode:"zoom", value:2 }, font:{ fontFiles:ff, loadSystemFonts: ff.length===0, defaultFontFamily:"DejaVu Sans" }, background:"#ffffff" });
   return Buffer.from(r.render().asPng());
 }
-function almisTemplates(){ const a=process.env.ALMIS_WA_TEMPLATE, b=process.env.AL_WA_TEMPLATE; return [a,b].filter((x,i,arr)=>x && arr.indexOf(x)===i); }
+function almisTemplates(){ const a=process.env.ALMIS_WA_TEMPLATE||"al_sales_dashboard", b=process.env.AL_WA_TEMPLATE; return [a,b].filter((x,i,arr)=>x && arr.indexOf(x)===i); }
 async function almisMail(to, label){
   const stamp=new Date().toISOString().slice(0,10).replace(/-/g,"");
   const png=(await buildAlMisPng()).toString("base64");
