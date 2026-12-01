@@ -2648,6 +2648,8 @@ async function alStmtModel(){
     let scrap=coilIssued-producedTot; if(!(scrap>0.02&&coilIssued>0&&scrap<=0.10*coilIssued))scrap=0;
     const balance=gp.reduce((s,r)=>s+num(r.OnHand),0);
     const balPcs=gp.reduce((s,r)=>s+(r.Cat==="coil"?(num(r.OnHand)>0.01?1:0):(pcsOf(r.ItemName,num(r.OnHand))||0)),0);
+    const prodDate=prod.map(r=>r.Date).filter(Boolean).sort()[0]||"";
+    const salesDate=(function(){const d=sales.map(r=>r.Date).filter(Boolean).sort();return d.length?d[d.length-1]:"";})();
     const ag=ageDaysSrv(recvDate); const aging=(ag==null?-1:ag);
     const e=0.01; let status;
     if(producedTot<=e&&coilQty>e&&balance>e)status="Coil in stock";
@@ -2656,7 +2658,7 @@ async function alStmtModel(){
     else if(producedTot>e&&soldTot<=e)status="In stock (cut)";
     else if(balance>e)status="In stock";
     else status="Closed";
-    recs.push({coilNo:(coil?coil.CoilNo:(gp[0].CoilNo||"-")),recvDate,coilItem,coilQty,producedTot,soldTot,producedPcs,soldPcs,scrap,balance,balPcs,aging,status});
+    recs.push({coilNo:(coil?coil.CoilNo:(gp[0].CoilNo||"-")),recvDate,coilItem,coilQty,prodDate,salesDate,producedTot,soldTot,producedPcs,soldPcs,scrap,balance,balPcs,aging,status});
   });
   const list=recs.filter(r=>r.balance>0.01).sort((a,b)=>String(b.recvDate).localeCompare(String(a.recvDate)));
   const T={coils:list.length, prodMt:list.reduce((s,r)=>s+r.producedTot,0), soldMt:list.reduce((s,r)=>s+r.soldTot,0), balMt:list.reduce((s,r)=>s+r.balance,0)};
@@ -2672,10 +2674,10 @@ function alStmtSvg(M){
   const fdmy2=s=>{const m=String(s||"").slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?(m[3]+"-"+m[2]+"-"+m[1]):"";};
   const cut=(s,n)=>{s=String(s||"");return s.length>n?s.slice(0,n-1)+"…":s;};
   const cols=[
-    {t:"Coil No",w:148,align:"l"},{t:"Date",w:85,align:"l"},{t:"Item",w:200,align:"l"},{t:"Recv MT",w:76,align:"r"},
-    {t:"Prod Pcs",w:60,align:"r"},{t:"Prod MT",w:76,align:"r"},{t:"Scrap MT",w:70,align:"r"},
-    {t:"Sold Pcs",w:60,align:"r"},{t:"Sold MT",w:76,align:"r"},
-    {t:"Bal Pcs",w:60,align:"r"},{t:"Bal MT",w:76,align:"r"},{t:"Aging",w:54,align:"r"},{t:"Status",w:110,align:"l"},
+    {t:"Coil No",w:144,align:"l"},{t:"Recv Date",w:80,align:"l"},{t:"Item",w:180,align:"l"},{t:"Recv MT",w:72,align:"r"},
+    {t:"Prod Date",w:80,align:"l"},{t:"Prod Pcs",w:58,align:"r"},{t:"Prod MT",w:72,align:"r"},{t:"Scrap MT",w:66,align:"r"},
+    {t:"Sold Date",w:80,align:"l"},{t:"Sold Pcs",w:58,align:"r"},{t:"Sold MT",w:72,align:"r"},
+    {t:"Bal Pcs",w:58,align:"r"},{t:"Bal MT",w:72,align:"r"},{t:"Aging",w:52,align:"r"},{t:"Status",w:104,align:"l"},
   ];
   let x=16; cols.forEach(c=>{c.x=x;x+=c.w;}); const tw=x-16; const W=tw+32;
   const put=(c,yy,s,o)=>{ if(c.align==="r") txt(c.x+c.w-6,yy,s,{...o,anchor:"end"}); else txt(c.x+6,yy,s,o); };
@@ -2688,9 +2690,9 @@ function alStmtSvg(M){
   if(!M.list.length){ txt(22,y+15,"No in-house stock.",{size:11,fill:"#888"}); y+=rH; rowYs.push(y); }
   M.list.forEach((r,ri)=>{
     if(ri%2) rect(16,y,tw,rH,"#f7fafc");
-    const v=[cut(r.coilNo,20), fdmy2(r.recvDate), cut(r.coilItem,27), (r.coilQty?f3IN(r.coilQty):"—"),
-      (r.producedPcs||""), (r.producedTot?f3IN(r.producedTot):""),
-      (r.scrap>0.0005?f3IN(r.scrap):""), (r.soldPcs||""), (r.soldTot?f3IN(r.soldTot):""),
+    const v=[cut(r.coilNo,20), fdmy2(r.recvDate), cut(r.coilItem,24), (r.coilQty?f3IN(r.coilQty):"—"),
+      fdmy2(r.prodDate), (r.producedPcs||""), (r.producedTot?f3IN(r.producedTot):""),
+      (r.scrap>0.0005?f3IN(r.scrap):""), fdmy2(r.salesDate), (r.soldPcs||""), (r.soldTot?f3IN(r.soldTot):""),
       (r.balPcs||""), f3IN(r.balance), (r.aging>=0?String(r.aging):""), r.status];
     cols.forEach((c,ci)=>put(c,y+15,v[ci]==null?"":String(v[ci]),{size:10.5,fill:"#1a2233"}));
     y+=rH; rowYs.push(y);
