@@ -196,6 +196,8 @@ function sortRows(rows){
 // coilLabel: "Coil No" for the coils section, "Source coil" for sheets & plates.
 // length = SAP item master length; U_Length is blank, so read the 3rd dimension in the item name (THICKxWIDTHxLENGTH)
 function lenOf(name,dataLen){ const d=num(dataLen); if(d>0) return d; const m=String(name||'').match(/\d+(?:\.\d+)?\s*[xX]\s*\d+\s*[xX]\s*(\d+)/); return m?+m[1]:0; }
+// a "CTL" (cut-to-length) token in the item name carries no length — substitute the batch U_Length in its place
+function ctlLen(name,dataLen){ const L=Math.round(num(dataLen)); const n=String(name||''); return (L>0 && /CTL/i.test(n)) ? n.replace(/CTL/ig,L) : n; }
 function flatSectionHtml(rows, coilLabel, emptyMsg, showLen){
   const q=$('q').value.trim().toLowerCase();
   let pieces=[];
@@ -215,7 +217,7 @@ function flatSectionHtml(rows, coilLabel, emptyMsg, showLen){
   let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl cuttbl"><colgroup><col class="c-item"><col class="c-whs"><col class="c-src"><col class="c-grd"><col class="c-thk"><col class="c-wid">${showLen?'<col class="c-wid">':''}<col class="c-mt"><col class="c-old"><col class="c-age"></colgroup><thead><tr><th>Item</th><th class="whs">Whs</th><th class="src">${coilLabel}</th><th>Grade</th><th class="num">Thick</th><th class="num">Width</th>${showLen?'<th class="num">Length</th>':''}<th class="num">Qty (MT)</th><th class="num">Received</th><th class="num">Aging</th></tr></thead><tbody>`;
   pieces.forEach(c=>{
     const lenCell=showLen?`<td class="num">${(function(){const l=lenOf(c.ItemName,num(c.Length)||c.L);return l>0?l:'';})()}</td>`:'';
-    h+=`<tr><td>${esc(c.ItemName)}<div class="muted">${esc(c.ItemCode)}</div></td><td class="whs">${esc(c.WhsCode)}</td><td class="src"><b>${esc(c.CoilNo||'—')}</b>${c.BatchNum?`<div class="muted">batch ${esc(c.BatchNum)}</div>`:''}</td><td class="muted">${esc(c.Grade)}</td><td class="num">${c.T||''}</td><td class="num">${c.W||''}</td>${lenCell}<td class="num"><b>${fMT(c.Quantity)}</b></td><td class="num">${fdate(c.GRPODate)}</td><td class="num">${fage(c.GRPODate)}</td></tr>`;
+    h+=`<tr><td>${esc(ctlLen(c.ItemName,c.Length))}<div class="muted">${esc(c.ItemCode)}</div></td><td class="whs">${esc(c.WhsCode)}</td><td class="src"><b>${esc(c.CoilNo||'—')}</b>${c.BatchNum?`<div class="muted">batch ${esc(c.BatchNum)}</div>`:''}</td><td class="muted">${esc(c.Grade)}</td><td class="num">${c.T||''}</td><td class="num">${c.W||''}</td>${lenCell}<td class="num"><b>${fMT(c.Quantity)}</b></td><td class="num">${fdate(c.GRPODate)}</td><td class="num">${fage(c.GRPODate)}</td></tr>`;
   });
   h+=`</tbody></table></div></div>`;
   return pieces.length ? h : '<div class="card"><div class="empty">'+emptyMsg+'</div></div>';
@@ -387,12 +389,12 @@ function drawStmt(){
         }
       }
       // Production line i
-      const p=rc.prod[i];
-      h+= p ? `<td class="num bsep">${fdmy(p.Date)}</td><td class="muted" title="${esc(p.ItemCode)}">${esc(p.ItemCode)}</td><td class="it" title="${esc(p.ItemName)}">${esc(p.ItemName)}</td><td title="${esc(p.CoilNo||'')}">${esc(p.CoilNo||'')}</td><td class="num">${fMT(p.Qty)}</td><td class="num">${pcsOf(p.ItemName,p.Qty)||''}</td>`
+      const p=rc.prod[i]; const pn=p?ctlLen(p.ItemName,p.Length):'';
+      h+= p ? `<td class="num bsep">${fdmy(p.Date)}</td><td class="muted" title="${esc(p.ItemCode)}">${esc(p.ItemCode)}</td><td class="it" title="${esc(pn)}">${esc(pn)}</td><td title="${esc(p.CoilNo||'')}">${esc(p.CoilNo||'')}</td><td class="num">${fMT(p.Qty)}</td><td class="num">${pcsOf(pn,p.Qty)||''}</td>`
             : emptyGb;
       // Sales line i
-      const s=rc.sales[i];
-      h+= s ? `<td class="num bsep">${fdmy(s.Date)}</td><td class="muted" title="${esc(s.ItemCode)}">${esc(s.ItemCode)}</td><td class="it" title="${esc(s.ItemName)}">${esc(s.ItemName)}</td><td title="${esc(s.CoilNo||'')}">${esc(s.CoilNo||'')}</td><td class="num">${fMT(s.Qty)}</td><td class="num">${pcsOf(s.ItemName,s.Qty)||''}</td>`
+      const s=rc.sales[i]; const sn=s?ctlLen(s.ItemName,s.Length):'';
+      h+= s ? `<td class="num bsep">${fdmy(s.Date)}</td><td class="muted" title="${esc(s.ItemCode)}">${esc(s.ItemCode)}</td><td class="it" title="${esc(sn)}">${esc(sn)}</td><td title="${esc(s.CoilNo||'')}">${esc(s.CoilNo||'')}</td><td class="num">${fMT(s.Qty)}</td><td class="num">${pcsOf(sn,s.Qty)||''}</td>`
             : emptyGb;
       // Difference (Balance) + Aging + Status — once per coil
       if(i===0){
