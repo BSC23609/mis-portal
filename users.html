@@ -48,7 +48,7 @@
   function resetForm(){ $('uid').value=''; $('email').value=''; $('password').value=''; $('isAdmin').checked=false;
     document.querySelectorAll('#mods input').forEach(c=>c.checked=false); onAdmin();
     $('formTitle').textContent='Add user'; $('pwLabel').textContent='Password'; }
-  const MODLABEL={al:'ashok leyland'};
+  const MODLABEL={al:'ashok leyland',settings:'settings (notifications)'};
   function drawMods(sel){ $('mods').innerHTML=ALLMODS.map(m=>`<label><input type="checkbox" value="${m}" ${sel&&sel.includes(m)?'checked':''}/> ${MODLABEL[m]||m}</label>`).join(''); }
   async function load(){
     try{

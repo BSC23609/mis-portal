@@ -3,11 +3,11 @@
    Each page sets  window.PORTAL = { module:'stock', screen:'daily' }  before including this. */
 (function(){
   const P = window.PORTAL || {};
-  const BASE = location.pathname.includes('/stock/')||location.pathname.includes('/dispatch/')||location.pathname.includes('/nmdc/')||location.pathname.includes('/wheels/')||location.pathname.includes('/fleet/')||location.pathname.includes('/ar/')||location.pathname.includes('/al/') ? '..' : '.';
+  const BASE = location.pathname.includes('/stock/')||location.pathname.includes('/dispatch/')||location.pathname.includes('/nmdc/')||location.pathname.includes('/wheels/')||location.pathname.includes('/fleet/')||location.pathname.includes('/ar/')||location.pathname.includes('/al/')||location.pathname.includes('/settings/') ? '..' : '.';
 
   // ---- client-side auth gate (opt-in: the server returns gate:true only when AUTH_SECRET is set) ----
   // Fail-open: on any network/parse error the page is shown, so auth can never hard-break the portal.
-  const GATED_MODS=['stock','wheels','dispatch','nmdc','fleet','al'];
+  const GATED_MODS=['stock','wheels','dispatch','nmdc','fleet','al','settings'];
   (function authGate(){
     const G=id=>document.getElementById(id);
     try{ document.documentElement.style.visibility='hidden'; }catch(e){}
@@ -45,8 +45,6 @@
         {id:'prod',     label:'Daily Production Report', href:BASE+'/wheels/index.html#prod'},
         {id:'schedule', label:'Production Schedule', href:BASE+'/wheels/schedule.html'},
         {id:'plan',     label:'Production Plan', href:BASE+'/wheels/plan.html'},
-        {id:'settings', label:'Settings', href:BASE+'/wheels/settings.html'},
-        {id:'sendlog',  label:'Send Log', href:BASE+'/wheels/log.html'},
     ]},
     { id:'fleet', label:'Fleet', href:BASE+'/fleet/index.html', screens:[] },
     { id:'ar', label:'Accounts Receivables', href:BASE+'/ar/index.html', screens:[] },
@@ -54,6 +52,10 @@
         {id:'stock',     label:'Live Stock', href:BASE+'/al/index.html#stock'},
         {id:'statement', label:'Stock Statement', href:BASE+'/al/index.html#statement'},
         {id:'tracker',   label:'AL Tracker', href:BASE+'/al/mis.html#dashboard'},
+      ] },
+    { id:'settings', label:'Settings', href:BASE+'/settings/index.html', screens:[
+        {id:'settings', label:'Recipients & Notifications', href:BASE+'/settings/index.html'},
+        {id:'sendlog',  label:'Send Log', href:BASE+'/settings/log.html'},
       ] },
   ];
 
