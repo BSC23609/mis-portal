@@ -2759,7 +2759,7 @@ async function alStmtModel(){
     const sales=salesBy.get(k)||[];
     const recvDate=coil?coil.Date:(prod[0]?prod[0].Date:"");
     const coilQty=coil?num(coil.Qty):0;
-    const coilItem=coil?coil.ItemName:(prod[0]?("cut from "+prod[0].CoilNo):"");
+    const coilItem=coil?coil.ItemName:"";   // GRPO = received coil only (no "cut from" fallback)
     const producedTot=prod.reduce((s,r)=>s+num(r.Qty),0);
     const soldTot=sales.reduce((s,r)=>s+num(r.Qty),0);
     const producedPcs=prod.reduce((s,r)=>s+(pcsOf(r.ItemName,num(r.Qty))||0),0);
