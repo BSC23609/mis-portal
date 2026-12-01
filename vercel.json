@@ -46,6 +46,14 @@
       "destination": "/api/index?route=wheels&fmt=stmtpng"
     },
     {
+      "source": "/al-statement.pdf",
+      "destination": "/api/index?route=wheels&fmt=stmtpdf"
+    },
+    {
+      "source": "/al-statement-:v(\\d+).pdf",
+      "destination": "/api/index?route=wheels&fmt=stmtpdf"
+    },
+    {
       "source": "/al-statement-:v(\\d+).png",
       "destination": "/api/index?route=wheels&fmt=stmtpng"
     },

@@ -1078,7 +1078,7 @@ async function handlerWheels(req, res){
     await ensureWheelsTable();
     // GET /api/wheels?fmt=pdf  ->  the statement as a PDF (same data/structure as the email).
     // Public, no-auth: this is the URL WATI fetches for the WhatsApp document template.
-    const fmt = (req.query && req.query.fmt) || ((/[?&]fmt=(pdf|xlsx|stockpng|prodpdf|prodpng|dailypng|planpng|planpdf|plancron|jwcron|planupdate|wadiag|sendlog|amcron|alpng|stmtpng|alcron|almispng)\b/.exec(req.url || "")) || [])[1] || "";
+    const fmt = (req.query && req.query.fmt) || ((/[?&]fmt=(pdf|xlsx|stockpng|prodpdf|prodpng|dailypng|planpng|planpdf|plancron|jwcron|planupdate|wadiag|sendlog|amcron|alpng|stmtpng|stmtpdf|alcron|almispng)\b/.exec(req.url || "")) || [])[1] || "";
     if (req.method === "GET" && fmt === "pdf"){
       const pdf = await buildWheelsPdf();
       res.setHeader("Content-Type", "application/pdf");
@@ -1122,6 +1122,15 @@ async function handlerWheels(req, res){
       res.setHeader("CDN-Cache-Control", "no-store");
       res.setHeader("Vercel-CDN-Cache-Control", "no-store");
       return res.status(200).end(png);
+    }
+    if (req.method === "GET" && fmt === "stmtpdf"){
+      const pdf = await buildAlStmtPdf();
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", 'inline; filename="Ashok_Leyland_Stock_Statement_' + new Date().toISOString().slice(0,10).replace(/-/g,"") + '.pdf"');
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+      res.setHeader("CDN-Cache-Control", "no-store");
+      res.setHeader("Vercel-CDN-Cache-Control", "no-store");
+      return res.status(200).end(pdf);
     }
     if (req.method === "GET" && fmt === "stockpng"){
       const png = await cachedPng("stock", 300);
@@ -1733,24 +1742,20 @@ async function handlerWheels(req, res){
       }
       // Ashok Leyland STOCK STATEMENT WhatsApp — test send (reuses the AL image template)
       if (body.al_stmt_whatsapp_test) {
-        const primary  = process.env.AL_STMT_WA_TEMPLATE || process.env.AL_WA_TEMPLATE;
-        const fallback = process.env.AL_WA_TEMPLATE;   // the already-approved AL stock template
-        if (!primary) return json(res, 200, { ok: true, skipped: "No WhatsApp template set (need AL_STMT_WA_TEMPLATE or AL_WA_TEMPLATE)" });
+        // sends the statement as a PDF document — needs a WATI template whose HEADER is Document type
+        const tmpl = process.env.AL_STMT_WA_DOC_TEMPLATE;
+        if (!tmpl) return json(res, 200, { ok: true, skipped: "AL_STMT_WA_DOC_TEMPLATE not set — create a WATI template with a Document (PDF) header and set this env var" });
         if (!watiBase() || !watiKey()) return json(res, 200, { ok: true, skipped: "WATI not configured on server (need WATI_API_URL + token)" });
         let num = String(body.al_wa_test_to || "").trim();
         if (!num) { const recips = await wheelsRecipients(); num = recipientMobiles(recips, "al_wa")[0] || ""; }
         if (!num) return json(res, 200, { ok: true, skipped: "no test number (enter one or tick an Ashok Leyland WhatsApp recipient first)" });
         const base = (process.env.PUBLIC_URL || `https://${req.headers.host}`).replace(/\/$/, "");
-        const url = base + "/al-statement-" + Date.now() + ".png";
+        const url = base + "/al-statement-" + Date.now() + ".pdf";
         const params = [{ name: "report", value: url }, { name: "1", value: waToday() }];
-        let usedTmpl = primary, r = null, primaryErr = null;
-        try { r = await send(num, primary, params); }
-        catch (e1) {
-          primaryErr = String(e1.message || e1);
-          if (fallback && fallback !== primary) { usedTmpl = fallback; try { r = await send(num, fallback, params); } catch (e2) { return json(res, 200, { ok: true, template: primary, url, sent: [{ num, error: String(e2.message || e2), also_tried: primary + " → " + primaryErr }] }); } }
-          else { return json(res, 200, { ok: true, template: primary, url, sent: [{ num, error: primaryErr }] }); }
-        }
-        return json(res, 200, { ok: true, url, template: usedTmpl, fell_back: usedTmpl !== primary ? ("primary '" + primary + "' failed: " + primaryErr) : undefined, sent: [{ num, ...(r || { ok: true }) }] });
+        const sent = [];
+        try { const r = await send(num, tmpl, params); sent.push({ num, ...(r || { ok: true }) }); }
+        catch (e) { sent.push({ num, error: String(e.message || e) }); }
+        return json(res, 200, { ok: true, url, template: tmpl, doc: true, sent });
       }
       // Ashok Leyland STOCK STATEMENT email — test send
       if (body.al_stmt_mail_test) {
@@ -1758,9 +1763,9 @@ async function handlerWheels(req, res){
         const to = body.test_to ? [String(body.test_to)] : recipientEmails(recips, "al_email");
         if (!to.length) return json(res, 400, { error: "no recipient (enter one or tick an Ashok Leyland email recipient first)" });
         const stamp = new Date().toISOString().slice(0,10).replace(/-/g,"");
-        const png = (await buildAlStmtPng()).toString("base64");
-        const html = `<p>Dear Team,</p><p>Ashok Leyland in-house stock statement (received → produced → sold → balance):</p><img src="cid:alstmtimg" style="max-width:100%;border:1px solid #d0d7dd"/><p>Bharat Steel (Chennai) Pvt. Ltd.</p>`;
-        const attach = { name:"BSC_AshokLeyland_Statement_"+stamp+".png", b64:png, contentType:"image/png", cid:"alstmtimg" };
+        const pdf = (await buildAlStmtPdf()).toString("base64");
+        const html = `<p>Dear Team,</p><p>Please find attached the Ashok Leyland in-house stock statement — each coil tracked GRPO (received) → production (cut to sheets/plates) → sales, with balance, aging and status.</p><p>Bharat Steel (Chennai) Pvt. Ltd.</p>`;
+        const attach = { name:"Ashok_Leyland_Stock_Statement_"+stamp+".pdf", b64:pdf, contentType:"application/pdf" };
         await sendWheelsMail(to, [], html, (body.test_to?"[TEST] ":"")+"BSC — Ashok Leyland Stock Statement — "+new Date().toLocaleDateString("en-IN"), attach);
         return json(res, 200, { ok:true, sent_to:to });
       }
@@ -2899,6 +2904,85 @@ async function buildAlStmtPng(){
   const svg=alStmtSvg(await alStmtModel());
   const r=new Resvg(svg, { fitTo:{ mode:"zoom", value:2 }, font:{ fontFiles:ff, loadSystemFonts: ff.length===0, defaultFontFamily:"DejaVu Sans" }, background:"#ffffff" });
   return Buffer.from(r.render().asPng());
+}
+// Multi-page, landscape A2 PDF of the detailed statement (pure pdfkit — safe on Vercel).
+async function buildAlStmtPdf(){
+  let PDFDocument; try { PDFDocument=(await import("pdfkit")).default; } catch(e){ throw new Error("pdfkit not available on server: "+e.message); }
+  const M = await alStmtModel();
+  const doc = new PDFDocument({ size:"A2", layout:"landscape", margin:28 });
+  const chunks=[]; doc.on("data",c=>chunks.push(c)); const done=new Promise(r=>doc.on("end",r));
+  const PW=1684, L=28, R=PW-28, W=R-L, BOT=1190-28;
+  const grp=g=>[
+    {k:g+"Date",t:"Date",     w:58, a:"left",  g},
+    {k:g+"Code",t:"Item Code",w:84, a:"left",  g},
+    {k:g+"Item",t:"Item Name",w:150,a:"left",  g},
+    {k:g+"Coil",t:"Coil No",  w:86, a:"left",  g},
+    {k:g+"Qty", t:"Qty",      w:50, a:"right", g},
+    {k:g+"Pcs", t:"Pcs",      w:32, a:"right", g},
+  ];
+  const cols=[...grp("grpo"),...grp("prod"),...grp("sale"),
+    {k:"dQty",t:"Qty",  w:50, a:"right", g:"diff"},
+    {k:"dPcs",t:"Pcs",  w:32, a:"right", g:"diff"},
+    {k:"age", t:"Aging",w:36, a:"right", g:"meta"},
+    {k:"stat",t:"Status",w:80,a:"left",  g:"meta"},
+  ];
+  const sumW=cols.reduce((a,c)=>a+c.w,0), scale=W/sumW; let cx=L;
+  cols.forEach(c=>{ c.w=c.w*scale; c.x=cx; cx+=c.w; });
+  const col=k=>cols.find(c=>c.k===k);
+  const groups=[["grpo","GRPO — coil received"],["prod","Production — cut to sheets / plates"],["sale","Sales"],["diff","Balance"]];
+  const fdmy2=s=>{const m=String(s||"").slice(0,10).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?(m[3]+"-"+m[2]+"-"+m[1]):"";};
+  const cut=(s,n)=>{s=String(s==null?"":s);return s.length>n?s.slice(0,n-1)+"…":s;};
+  const cell=(c,yy,s,o={})=>{ doc.fillColor(o.fill||"#1a2233").font(o.bold?"Helvetica-Bold":"Helvetica").fontSize(o.size||7); doc.text(s==null?"":String(s), c.x+3, yy, {width:c.w-6, align:c.a, lineBreak:false}); };
+  const g1=16, g2=14, rowH=13;
+  let y=28;
+  function brand(){
+    doc.rect(L,y,W,30).fill("#2f9fe0");
+    doc.fillColor("#fff").font("Helvetica-Bold").fontSize(15).text("ASHOK LEYLAND — STOCK STATEMENT (IN-HOUSE)", L, y+8, {width:W, align:"center"});
+    y+=36;
+    doc.rect(L,y,200,20).fill("#ffe08a"); doc.fillColor("#5a4500").font("Helvetica-Bold").fontSize(10).text("As on "+M.dateDMY, L+8, y+5, {lineBreak:false});
+    doc.fillColor("#0e2a47").font("Helvetica-Bold").fontSize(10).text(M.T.coils+" coils · Balance "+f3IN(M.T.balMt)+" MT", L, y+5, {width:W-4, align:"right", lineBreak:false});
+    y+=28;
+  }
+  function headRow(){
+    doc.rect(L,y,W,g1).fill("#d3e3f2"); doc.rect(L,y+g1,W,g2).fill("#e7f0f8");
+    doc.fillColor("#15314e").font("Helvetica-Bold").fontSize(7.5);
+    groups.forEach(([g,label])=>{ const cc=cols.filter(c=>c.g===g); const x0=cc[0].x, x1=cc[cc.length-1].x+cc[cc.length-1].w; doc.text(label, x0, y+5, {width:x1-x0, align:"center", lineBreak:false}); });
+    ["age","stat"].forEach(k=>{ const c=col(k); doc.text(c.t, c.x+3, y+(g1+g2)/2-3, {width:c.w-6, align:c.a, lineBreak:false}); });
+    doc.fillColor("#2a3a4a").font("Helvetica-Bold").fontSize(6.8);
+    cols.filter(c=>c.g!=="meta").forEach(c=>doc.text(c.t, c.x+3, y+g1+4, {width:c.w-6, align:c.a, lineBreak:false}));
+    y+=g1+g2;
+    doc.moveTo(L,y).lineTo(R,y).lineWidth(0.8).strokeColor("#9fb3c4").stroke();
+  }
+  function ensure(h){ if(y+h>BOT){ doc.addPage(); y=28; headRow(); return true; } return false; }
+  brand(); headRow();
+  if(!M.list.length){ doc.fillColor("#888").font("Helvetica").fontSize(9).text("No in-house stock.", L+6, y+6); }
+  M.list.forEach((r,ri)=>{
+    const rows=Math.max(1, r.prodLines.length, r.saleLines.length);
+    for(let i=0;i<rows;i++){
+      ensure(rowH);
+      const ry=y+3;
+      if(i===0){
+        if(r.hasCoil){
+          cell(col("grpoDate"),ry,fdmy2(r.grpoDate)); cell(col("grpoCode"),ry,cut(r.coilItemCode,16),{fill:"#667",size:6.5});
+          cell(col("grpoItem"),ry,cut(r.coilItem,30)); cell(col("grpoCoil"),ry,cut(r.grpoCoilNo,16),{bold:true,fill:"#12304d"});
+          cell(col("grpoQty"),ry,r.coilQty?f3IN(r.coilQty):"",{bold:true}); cell(col("grpoPcs"),ry,r.coilPcs!=null?String(r.coilPcs):"");
+        }
+        cell(col("dQty"),ry,f3IN(r.balance),{bold:true,fill:r.balance>0.0005?"#1e63c7":"#8a94a0"});
+        cell(col("dPcs"),ry,r.balPcs?String(r.balPcs):"",{bold:true,fill:r.balPcs>0?"#1e63c7":"#8a94a0"});
+        cell(col("age"),ry,r.aging>=0?String(r.aging):""); cell(col("stat"),ry,cut(r.status,16),{fill:"#333",size:6.8});
+      }
+      const p=r.prodLines[i];
+      if(p){ cell(col("prodDate"),ry,fdmy2(p.date)); cell(col("prodCode"),ry,cut(p.code,16),{fill:"#667",size:6.5}); cell(col("prodItem"),ry,cut(p.name,30)); cell(col("prodCoil"),ry,cut(p.coilNo,16)); cell(col("prodQty"),ry,p.qty?f3IN(p.qty):""); cell(col("prodPcs"),ry,p.pcs!=null?String(p.pcs):""); }
+      const s=r.saleLines[i];
+      if(s){ cell(col("saleDate"),ry,fdmy2(s.date)); cell(col("saleCode"),ry,cut(s.code,16),{fill:"#667",size:6.5}); cell(col("saleItem"),ry,cut(s.name,30)); cell(col("saleCoil"),ry,cut(s.coilNo,16)); cell(col("saleQty"),ry,s.qty?f3IN(s.qty):""); cell(col("salePcs"),ry,s.pcs!=null?String(s.pcs):""); }
+      y+=rowH;
+    }
+    doc.moveTo(L,y).lineTo(R,y).lineWidth(0.5).strokeColor("#dfe6ee").stroke();
+  });
+  // vertical group separators on the last page spill are omitted for simplicity; footer:
+  doc.fillColor("#999").font("Helvetica").fontSize(7).text("Computer-generated · Bharat Steel (Chennai) Pvt. Ltd. · GRPO = received coil only · Production / Sales list each cut line. As on "+M.asof, L, Math.min(y+6, BOT+2), {width:W, lineBreak:false});
+  doc.end(); await done;
+  return Buffer.concat(chunks);
 }
 async function sendWheelsMail(to, cc, html, subject, attach){
   if (await isSendPaused()) throw new Error("blocked: sending is paused (global stop is ON)");
