@@ -214,7 +214,7 @@ function flatSectionHtml(rows, coilLabel, emptyMsg, showLen){
     : /* aging: oldest (highest age) first; unknown dates last */ (ag(b)-ag(a)));
   let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl cuttbl"><colgroup><col class="c-item"><col class="c-whs"><col class="c-src"><col class="c-grd"><col class="c-thk"><col class="c-wid">${showLen?'<col class="c-wid">':''}<col class="c-mt"><col class="c-old"><col class="c-age"></colgroup><thead><tr><th>Item</th><th class="whs">Whs</th><th class="src">${coilLabel}</th><th>Grade</th><th class="num">Thick</th><th class="num">Width</th>${showLen?'<th class="num">Length</th>':''}<th class="num">Qty (MT)</th><th class="num">Received</th><th class="num">Aging</th></tr></thead><tbody>`;
   pieces.forEach(c=>{
-    const lenCell=showLen?`<td class="num">${(function(){const l=lenOf(c.ItemName,c.L);return l>0?l:'';})()}</td>`:'';
+    const lenCell=showLen?`<td class="num">${(function(){const l=lenOf(c.ItemName,num(c.Length)||c.L);return l>0?l:'';})()}</td>`:'';
     h+=`<tr><td>${esc(c.ItemName)}<div class="muted">${esc(c.ItemCode)}</div></td><td class="whs">${esc(c.WhsCode)}</td><td class="src"><b>${esc(c.CoilNo||'—')}</b>${c.BatchNum?`<div class="muted">batch ${esc(c.BatchNum)}</div>`:''}</td><td class="muted">${esc(c.Grade)}</td><td class="num">${c.T||''}</td><td class="num">${c.W||''}</td>${lenCell}<td class="num"><b>${fMT(c.Quantity)}</b></td><td class="num">${fdate(c.GRPODate)}</td><td class="num">${fage(c.GRPODate)}</td></tr>`;
   });
   h+=`</tbody></table></div></div>`;
