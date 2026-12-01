@@ -56,20 +56,6 @@
     </div>
   </div>
 
-  <!-- ===================== AL SALES DASHBOARD — test send ===================== -->
-  <div class="card">
-    <h3 style="margin:0 0 6px">AL Sales Dashboard report — Trend and Daily Cumulative Sales graphs</h3>
-    <div class="hint" style="margin-bottom:10px">Goes daily at <b>10:00 AM</b> (with the other morning reports) to everyone ticked in the <b>AL Sales Dashboard</b> column above. Test it to any address or number below — nothing is sent to the recipient list. <a href="../al-mis.png" target="_blank">Preview the image</a></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
-      <div class="fld"><label>Test email to (any address)</label><input type="text" id="almisMailTo" placeholder="you@bharatsteels.in"/>
-        <button class="pbtn" style="margin-top:8px;background:var(--blue);border-color:var(--blue)" id="almisMailBtn" onclick="sendAlmisMail()">Send test email</button>
-        <span class="saved" id="savedAlmisM"></span></div>
-      <div class="fld"><label>Test WhatsApp to (any number)</label><input type="text" id="almisWaTo" placeholder="919500680093"/>
-        <button class="pbtn" style="margin-top:8px;background:#128c7e;border-color:#128c7e" id="almisWaBtn" onclick="sendAlmisWa()">Send test WhatsApp</button>
-        <span class="saved" id="savedAlmisW"></span></div>
-    </div>
-  </div>
-
   <!-- ===================== MESSAGE & SCHEDULE ===================== -->
   <div class="card">
     <h3>Job Work Stock email — message & schedule</h3>
@@ -174,6 +160,16 @@
             <button class="pbtn" style="margin-top:6px;background:#128c7e;border-color:#128c7e" id="alStmtWaBtn" onclick="sendAlStmtWaTest()">Statement test WhatsApp</button></div>
           <div style="color:var(--gray);font-size:12px;margin-top:4px">Enter the number/email to send this statement to. If left blank, the “Test … to” boxes above are used.</div>
           <span class="saved" id="savedAStmt"></span></div>
+      </div>
+      <div>
+        <div style="font-weight:700;color:#0e2a47;margin-bottom:8px">AL Sales Dashboard</div>
+        <div style="font-size:11.5px;color:var(--gray);margin:-4px 0 8px">Trend + Daily Cumulative Sales graphs · daily at 10:00 AM</div>
+        <div class="fld"><label>Test email to</label><input type="text" id="almisMailTo" placeholder="you@bharatsteels.in"/>
+          <button class="pbtn" style="margin-top:8px;background:var(--blue);border-color:var(--blue)" id="almisMailBtn" onclick="sendAlmisMail()">Send test email</button>
+          <span class="saved" id="savedAlmisM"></span></div>
+        <div class="fld"><label>Test WhatsApp to</label><input type="text" id="almisWaTo" placeholder="919500680093"/>
+          <button class="pbtn" style="margin-top:8px;background:#128c7e;border-color:#128c7e" id="almisWaBtn" onclick="sendAlmisWa()">Send test WhatsApp</button>
+          <span class="saved" id="savedAlmisW"></span></div>
       </div>
     </div>
   </div>
