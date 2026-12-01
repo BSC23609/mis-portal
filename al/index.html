@@ -194,14 +194,16 @@ function sortRows(rows){
 
 // FLAT table — one row per coil/piece, coil number shown on every row.
 // coilLabel: "Coil No" for the coils section, "Source coil" for sheets & plates.
-function flatSectionHtml(rows, coilLabel, emptyMsg){
+// length = SAP item master length; U_Length is blank, so read the 3rd dimension in the item name (THICKxWIDTHxLENGTH)
+function lenOf(name,dataLen){ const d=num(dataLen); if(d>0) return d; const m=String(name||'').match(/\d+(?:\.\d+)?\s*[xX]\s*\d+\s*[xX]\s*(\d+)/); return m?+m[1]:0; }
+function flatSectionHtml(rows, coilLabel, emptyMsg, showLen){
   const q=$('q').value.trim().toLowerCase();
   let pieces=[];
   rows.forEach(r=>{
     (COILS[key(r)]||[]).forEach(c=>{
       if(q && !(c.CoilNo||'').toLowerCase().includes(q)
             && ![r.ItemName,r.ItemCode,r.Grade].some(v=>(v||'').toLowerCase().includes(q))) return;
-      pieces.push({...c, ItemName:r.ItemName, ItemCode:r.ItemCode, Grade:r.Grade, T:r.T, W:r.W});
+      pieces.push({...c, ItemName:r.ItemName, ItemCode:r.ItemCode, Grade:r.Grade, T:r.T, W:r.W, L:r.L});
     });
   });
   const sort=$('sort').value;
@@ -210,9 +212,10 @@ function flatSectionHtml(rows, coilLabel, emptyMsg){
     : sort==='mt'? b.Quantity-a.Quantity
     : sort==='dim'? (((a.T||0)-(b.T||0)) || ((a.W||0)-(b.W||0)) || ((a.Quantity||0)-(b.Quantity||0)))
     : /* aging: oldest (highest age) first; unknown dates last */ (ag(b)-ag(a)));
-  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl cuttbl"><colgroup><col class="c-item"><col class="c-whs"><col class="c-src"><col class="c-grd"><col class="c-thk"><col class="c-wid"><col class="c-mt"><col class="c-old"><col class="c-age"></colgroup><thead><tr><th>Item</th><th class="whs">Whs</th><th class="src">${coilLabel}</th><th>Grade</th><th class="num">Thick</th><th class="num">Width</th><th class="num">Qty (MT)</th><th class="num">Received</th><th class="num">Aging</th></tr></thead><tbody>`;
+  let h=`<div class="card"><div class="tblwrap scroll"><table class="altbl cuttbl"><colgroup><col class="c-item"><col class="c-whs"><col class="c-src"><col class="c-grd"><col class="c-thk"><col class="c-wid">${showLen?'<col class="c-wid">':''}<col class="c-mt"><col class="c-old"><col class="c-age"></colgroup><thead><tr><th>Item</th><th class="whs">Whs</th><th class="src">${coilLabel}</th><th>Grade</th><th class="num">Thick</th><th class="num">Width</th>${showLen?'<th class="num">Length</th>':''}<th class="num">Qty (MT)</th><th class="num">Received</th><th class="num">Aging</th></tr></thead><tbody>`;
   pieces.forEach(c=>{
-    h+=`<tr><td>${esc(c.ItemName)}<div class="muted">${esc(c.ItemCode)}</div></td><td class="whs">${esc(c.WhsCode)}</td><td class="src"><b>${esc(c.CoilNo||'—')}</b>${c.BatchNum?`<div class="muted">batch ${esc(c.BatchNum)}</div>`:''}</td><td class="muted">${esc(c.Grade)}</td><td class="num">${c.T||''}</td><td class="num">${c.W||''}</td><td class="num"><b>${fMT(c.Quantity)}</b></td><td class="num">${fdate(c.GRPODate)}</td><td class="num">${fage(c.GRPODate)}</td></tr>`;
+    const lenCell=showLen?`<td class="num">${(function(){const l=lenOf(c.ItemName,c.L);return l>0?l:'';})()}</td>`:'';
+    h+=`<tr><td>${esc(c.ItemName)}<div class="muted">${esc(c.ItemCode)}</div></td><td class="whs">${esc(c.WhsCode)}</td><td class="src"><b>${esc(c.CoilNo||'—')}</b>${c.BatchNum?`<div class="muted">batch ${esc(c.BatchNum)}</div>`:''}</td><td class="muted">${esc(c.Grade)}</td><td class="num">${c.T||''}</td><td class="num">${c.W||''}</td>${lenCell}<td class="num"><b>${fMT(c.Quantity)}</b></td><td class="num">${fdate(c.GRPODate)}</td><td class="num">${fage(c.GRPODate)}</td></tr>`;
   });
   h+=`</tbody></table></div></div>`;
   return pieces.length ? h : '<div class="card"><div class="empty">'+emptyMsg+'</div></div>';
@@ -241,7 +244,7 @@ function draw(){
   html+= plateRows.length ? flatSectionHtml(plateRows,'Source coil','No plate stock for this filter.') : '<div class="card"><div class="empty">No plate stock for this filter.</div></div>';
   // 3. Sheets
   html+=`<div class="sechead"><h2>Sheets <span class="sub" style="font-weight:600">— each piece with its source coil</span></h2><span class="sub">${sheetRows.length} items · ${fMT(sum(sheetRows))} MT · ${cnt(sheetRows)} pieces</span></div>`;
-  html+= sheetRows.length ? flatSectionHtml(sheetRows,'Source coil','No sheet stock for this filter.') : '<div class="card"><div class="empty">No sheet stock for this filter.</div></div>';
+  html+= sheetRows.length ? flatSectionHtml(sheetRows,'Source coil','No sheet stock for this filter.',true) : '<div class="card"><div class="empty">No sheet stock for this filter.</div></div>';
   $('sections').innerHTML=html;
 
   $('fcount').textContent=`${rows.length} rows · ${fMT(sum(rows))} MT`;
