@@ -2690,13 +2690,15 @@ function alStmtSvg(M){
     {k:"pQty", t:"Qty (MT)",  w:70,  align:"r", g:"prod"},
     {k:"pPcs", t:"Pcs",       w:44,  align:"r", g:"prod"},
     {k:"sDate",t:"Date",      w:74,  align:"l", g:"sale"},
-    {k:"sCust",t:"Customer",  w:188, align:"l", g:"sale"},
+    {k:"sCust",t:"Customer",  w:170, align:"l", g:"sale"},
+    {k:"dPcs", t:"Bal Pcs",   w:56,  align:"r", g:"diff"},
+    {k:"dMt",  t:"Bal MT",    w:72,  align:"r", g:"diff"},
   ];
   let x=16; C.forEach(c=>{c.x=x;x+=c.w;}); const col=k=>C.find(c=>c.k===k);
   const tw=x-16; const W=tw+32;
   const put=(c,yy,s,o)=>{ if(c.align==="r") txt(c.x+c.w-6,yy,s,{...o,anchor:"end"}); else txt(c.x+6,yy,s,o); };
   // group boundaries (vertical separators sit before these columns)
-  const sepX=[col("gDate").x, col("pDate").x, col("sDate").x];
+  const sepX=[col("gDate").x, col("pDate").x, col("sDate").x, col("dPcs").x];
   // --- title ---
   rect(0,0,W,36,"#2f9fe0"); txt(W/2,24,"ASHOK LEYLAND — STOCK STATEMENT (IN-HOUSE)",{size:17,bold:true,fill:"#ffffff",anchor:"middle"});
   let y=50;
@@ -2712,6 +2714,7 @@ function alStmtSvg(M){
   grpSpan("grpo","GRPO — coil received");
   grpSpan("prod","Production — cut to sheets / plates");
   grpSpan("sale","Sales");
+  grpSpan("diff","Difference (Balance)");
   C.filter(c=>c.g!=="coil").forEach(c=>put(c,y+h1+15,c.t,{size:10,bold:true,fill:"#2a3a4a"}));
   y+=h1+h2;
   const bodyTop=y, rH=24;
@@ -2746,8 +2749,11 @@ function alStmtSvg(M){
     // Sales lines
     r.saleLines.forEach((s,i)=>{ const ry=by+i*rH;
       put(col("sDate"),ry+15,fdmy2(s.date),{size:10,fill:"#1a2233"});
-      put(col("sCust"),ry+15,cut(s.customer,27),{size:10,fill:"#1a2233"});
+      put(col("sCust"),ry+15,cut(s.customer,25),{size:10,fill:"#1a2233"});
     });
+    // Difference (Balance) — per coil, shown on the block's top row
+    put(col("dPcs"),by+14,(r.balPcs?String(r.balPcs):""),{size:10,bold:true,fill:(r.balPcs>0?"#1e63c7":"#8a94a0")});
+    put(col("dMt"),by+14,f3IN(r.balance),{size:10,bold:true,fill:(r.balance>0.0005?"#1e63c7":"#8a94a0")});
     y+=blockH; seps.push(y);
   });
   // grid: horizontal block separators, vertical lines
