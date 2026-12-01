@@ -427,10 +427,25 @@ const exportSummary=()=>dl([['MIS SUMMARY',aoaSummary()]],'AL_summary');
 const exportAll=()=>dl([['VENDOR LIST',aoaReg('vendors')],['AL PLAN',aoaReg('plan')],['DISPATCH DETAILS',aoaReg('dispatch')],['MIS',aoaReg('po')],['DASHBOARD',aoaDaily()],['MIS SUMMARY',aoaSummary()],
   ['COMPLAINT REGISTER',aoaReg('complaints')],['TEST REPORTS',aoaReg('tests')]].concat(Object.keys(GRID_NAMES).map(k=>[GRID_NAMES[k].toUpperCase(),aoaGrid(k)])),'AL_FY26-28');
 
+
+// ---------------------------------------------------------------- Excel vs SAP check (written by the SAP feed)
+function viewSapCheck(){
+  const C=S.grids.sapcheck; const q=Q.sc=Q.sc||{};
+  if(!C||!C.rows) return `<div class="bar2"><h2>Excel vs SAP</h2></div><div class="note">No check yet. It is filled in each time the SAP feed (refresh_al_sales.ps1 on the VM, every 15 min) runs.</div>`;
+  let rows=C.rows.slice(); if(q.f) rows=rows.filter(r=>r.field===q.f); if(q.s){const t=q.s.toLowerCase(); rows=rows.filter(r=>JSON.stringify(r).toLowerCase().includes(t));}
+  const fields=Object.keys(C.summary||{});
+  return `<div class="bar2"><h2>Excel vs SAP — differences</h2><span class="sp"></span><button class="btn" onclick="dl([['EXCEL VS SAP',[['Inv. No.','Inv. Dt.','Vendor','Field','Excel','SAP']].concat((S.grids.sapcheck.rows||[]).map(r=>[r.inv_no,r.date,r.vendor,r.field,r.excel,r.sap]))]],'AL_excel_vs_sap')">⬇ Excel</button></div>
+    <div class="note">Every invoice in your imported Excel compared with SAP (ASHOK LEYLAND LIMITED 7206270) field by field. Checked ${esc(new Date(C.at).toLocaleString('en-IN'))} · ${C.excel_invoices} Excel invoices · ${C.sap_invoices} SAP invoices since ${fmtD(C.from)}. Heat no on the SAP side is the "BATCH NO" typed on the invoice line.</div>
+    <div class="kpis">${fields.length?fields.map(f=>`<div class="kpi click${q.f===f?' on':''}" onclick="Q.sc.f=Q.sc.f==='${f}'?'':'${f}';render()"><div class="lab">${esc(f)}</div><div class="val">${C.summary[f]}</div></div>`).join(''):'<div class="kpi"><div class="lab">Differences</div><div class="val">0</div><div class="sub">Excel matches SAP</div></div>'}</div>
+    <div class="filters"><input type="search" placeholder="Search invoice, vendor…" value="${esc(q.s||'')}" oninput="Q.sc.s=this.value;clearTimeout(window._st);window._st=setTimeout(render,250)"/><span class="fcount">${rows.length} difference(s)</span></div>
+    <div class="card" style="padding:0"><div class="tblwrap scroll" style="max-height:70vh"><table><thead><tr><th>Inv. No.</th><th>Inv. Dt.</th><th>Vendor</th><th>Field</th><th>Excel</th><th>SAP</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><td>${esc(r.inv_no)}</td><td class="nw">${fmtD(r.date)}</td><td class="wrap">${esc(r.vendor)}</td><td><span class="tag">${esc(r.field)}</span></td><td class="wrap">${esc(r.excel)}</td><td class="wrap"><b>${esc(r.sap)}</b></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No differences</td></tr>'}</tbody></table></div></div>`;
+}
+
 // ---------------------------------------------------------------- router
 function render(){
   const v=(location.hash||'#dashboard').slice(1); if(v!==VIEW){ EDIT=null; VIEW=v; }
-  const TABS=[['dashboard','Dashboard'],['dispatch','Dispatch Details'],['po','PO Status (MIS)'],['daily','Daily Entry'],['summary','MIS Summary'],['kpis','KPIs'],['plan','AL Plan'],['complaints','Complaints'],['vendors','Vendors'],['sheets','Price & Calc Sheets'],['import','Import / Export']];
+  const TABS=[['dashboard','Dashboard'],['dispatch','Dispatch Details'],['po','PO Status (MIS)'],['daily','Daily Entry'],['summary','MIS Summary'],['kpis','KPIs'],['plan','AL Plan'],['complaints','Complaints'],['vendors','Vendors'],['sheets','Price & Calc Sheets'],['sapcheck','Excel vs SAP'],['import','Import / Export']];
   $('trkTabs').innerHTML=TABS.map(([k,l])=>`<a href="#${k}" class="${k===v?'on':''}">${l}</a>`).join('');
   if(!S.model){ return; }
   let html='';
@@ -444,6 +459,7 @@ function render(){
   else if(v==='complaints') html=regView('complaints')+regView('tests',{note:'Test report tracking (feeds KPIs section C).'});
   else if(v==='vendors') html=regView('vendors');
   else if(v==='sheets') html=viewSheets();
+  else if(v==='sapcheck') html=viewSapCheck();
   else if(v==='import') html=viewImport();
   else html='<div class="empty">Unknown screen</div>';
   $('app').innerHTML=html;

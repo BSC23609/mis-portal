@@ -157,6 +157,40 @@ function makeOf(v) { const s = String(v || "").toUpperCase(); if (!s) return "";
   if (s.includes("NMDC")) return "NMDC"; if (s.includes("STEEL AUTHORITY") || s.includes("SAIL")) return "SAIL";
   if (s.includes("JSW")) return "JSW"; if (s.includes("ARCELOR") || s.includes("AMNS") || s.includes("AM/NS")) return "AMNS"; if (s.includes("TATA")) return "TATA";
   return s.split(/\s+/)[0]; }
+// heat no as typed on the invoice line ("BATCH NO : D101210203,D101210204"), else the SAP batch coil no(s)
+function heatOf(l) { const m = /BATCH\s*NO\.?\s*[:\-]?\s*([A-Z0-9 ,\/]+)/i.exec(l.freetxt || ""); const t = m ? m[1].replace(/\s+/g, "").replace(/,+$/, "") : "";
+  return t || String(l.heat || "").replace(/\s+/g, ""); }
+const toks = v => new Set(String(v || "").toUpperCase().replace(/\s+/g, "").split(/[,\/;]+/).filter(Boolean));
+const sameSet = (a, b) => { const A = toks(a), B = toks(b); if (A.size !== B.size) return false; for (const x of A) if (!B.has(x)) return false; return true; };
+// Field-by-field check of the Excel history against SAP (stored as al_mis_grid key 'sapcheck', shown on AL Tracker -> Excel vs SAP)
+async function sapCheck(db, lines, from, disp) {
+  const S = {}, X = {};
+  for (const l of lines) { const k = String(l.inv_no); const o = S[k] = S[k] || { qty: 0, date: String(l.inv_date || "").slice(0, 10), po: new Set(), mat: new Set(), veh: String(l.vehicle || "").replace(/\s+/g, "").toUpperCase(), heat: new Set(), ship: l.shipto, desc: [] };
+    o.qty += Number(l.qty) || 0; if (l.po_no) o.po.add(String(l.po_no).trim()); const m = (/R\d{7}/i.exec(l.freetxt || "") || [])[0]; if (m) o.mat.add(m.toUpperCase());
+    for (const h of toks(heatOf(l))) o.heat.add(h); o.desc.push(l.desc); }
+  for (const r of disp) { const d = r.data; if (d.source === "sap" || !d.inv_no) continue; const k = String(d.inv_no).trim();
+    const o = X[k] = X[k] || { qty: 0, date: String(d.inv_date || "").slice(0, 10), po: new Set(), mat: new Set(), veh: String(d.vehicle || "").replace(/\s+/g, "").toUpperCase(), heat: new Set(), vendor: d.vendor };
+    o.qty += Number(d.qty) || 0; if (d.po_no) o.po.add(String(d.po_no).trim()); if (d.material) o.mat.add(String(d.material).toUpperCase().trim()); for (const h of toks(d.heat)) o.heat.add(h); }
+  const rows = []; const j = s => [...s].join(", ");
+  let lastX = ""; for (const k in X) if (X[k].date > lastX) lastX = X[k].date;
+  for (const k in X) { const x = X[k], s = S[k];
+    if (!s) { if (x.date >= from) rows.push({ inv_no: k, date: x.date, vendor: x.vendor, field: "Invoice", excel: "in Excel", sap: "not found in SAP (cancelled / wrong number?)" }); continue; }
+    const add = (field, a, b) => rows.push({ inv_no: k, date: x.date || s.date, vendor: x.vendor, field, excel: a, sap: b });
+    if (Math.abs(x.qty - s.qty) > 0.005) add("Qty (MT)", +x.qty.toFixed(3), +s.qty.toFixed(3));
+    if (x.date !== s.date) add("Invoice date", x.date, s.date);
+    if (x.po.size && j(x.po) !== j(s.po)) add("PO No.", j(x.po), j(s.po));
+    if (x.mat.size && s.mat.size && j(x.mat) !== j(s.mat)) add("Material No.", j(x.mat), j(s.mat));
+    if (x.veh && s.veh && x.veh !== s.veh) add("Vehicle No.", x.veh, s.veh);
+    if (x.heat.size && s.heat.size && !sameSet(j(x.heat), j(s.heat))) add("Heat No.", j(x.heat), j(s.heat));
+  }
+  for (const k in S) if (!X[k] && S[k].date <= lastX && S[k].date >= from) rows.push({ inv_no: k, date: S[k].date, vendor: S[k].ship, field: "Invoice", excel: "missing in Excel", sap: S[k].qty.toFixed(3) + " MT · " + S[k].desc.join(" / ") });
+  rows.sort((a, b) => (a.date || "").localeCompare(b.date || "") || a.inv_no.localeCompare(b.inv_no));
+  const sum = {}; for (const r of rows) sum[r.field] = (sum[r.field] || 0) + 1;
+  const res = { at: new Date().toISOString(), from, excel_invoices: Object.keys(X).length, sap_invoices: Object.keys(S).length, summary: sum, rows };
+  await db`insert into al_mis_grid (key,grid,updated_by) values ('sapcheck', ${JSON.stringify(res)}::jsonb, 'sap')
+           on conflict (key) do update set grid=excluded.grid, updated_at=now(), updated_by='sap'`;
+  return { differences: rows.length, ...sum };
+}
 export async function sapSync(db, body) {
   const lines = Array.isArray(body.lines) ? body.lines : [];
   const from = String(body.from || "2026-04-01").slice(0, 10);
@@ -190,7 +224,7 @@ export async function sapSync(db, body) {
     const p = poBy[material + "|" + poNo], last = lastBy[material];
     const g = String(l.grade || "").toUpperCase().replace(/\s+/g, "");
     const fact = { inv_no: String(l.inv_no), inv_date: String(l.inv_date || "").slice(0, 10), po_no: poNo, qty: Number(l.qty) || 0,
-      vehicle: String(l.vehicle || "").replace(/\s+/g, "").toUpperCase(), heat: String(l.heat || "").replace(/\s+/g, ""), make: makeOf(l.make),
+      vehicle: String(l.vehicle || "").replace(/\s+/g, "").toUpperCase(), heat: heatOf(l), make: makeOf(l.make),
       sap_desc: String(l.desc || ""), sap_shipto: String(l.shipto || "") };
     const ex = byKey[key];
     if (ex) {
@@ -208,5 +242,6 @@ export async function sapSync(db, body) {
   }
   for (const r of disp) if (r.data.source === "sap" && r.data.sap_key && !seen.has(r.data.sap_key) && String(r.data.inv_date || "") >= from) {
     await db`delete from al_mis_rows where id=${r.id}`; out.removed++; }
-  return { ok: true, lines: lines.length, ...out };
+  let check = null; try { check = await sapCheck(db, lines, from, disp); } catch (e) { check = { error: String(e.message || e) }; }
+  return { ok: true, lines: lines.length, ...out, check };
 }
