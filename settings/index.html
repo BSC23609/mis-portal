@@ -402,6 +402,7 @@ async function sendNow(rep, btn){
   const old=btn.textContent; btn.disabled=true; btn.textContent='Sending…';
   try{
     const r=await post({send_now:true, report:rep});
+    if(r.paused){ alert(names[rep]+' — NOT sent.\n\nThe global send pause is ON (Settings → Send Log). Turn it off there and try again.'); return; }
     const lines=[names[rep]+' — sent:'];
     const e=r.email||{}; if(e.skipped) lines.push('Email: '+e.skipped); else if(e.error) lines.push('Email ✗ '+e.error); else lines.push('Email ✓ '+((e.sent_to||[]).length)+' recipient(s)');
     const w=r.whatsapp||{}; if(w.skipped) lines.push('WhatsApp: '+w.skipped); else if(w.error) lines.push('WhatsApp ✗ '+w.error); else { const s=w.sent||[]; const ok=s.filter(x=>!x.error).length, fail=s.length-ok; lines.push('WhatsApp ✓ '+ok+' ok'+(fail?(', '+fail+' failed: '+s.filter(x=>x.error).map(x=>x.num+' '+x.error).join('; ')):'')); }
