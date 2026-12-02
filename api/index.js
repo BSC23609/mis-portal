@@ -1013,10 +1013,13 @@ async function alSendWa(req){
 // ===== AL Sales MIS — 3-graph Dashboard report (email inline image + WhatsApp image template) =====
 // WhatsApp template: ALMIS_WA_TEMPLATE (image header "report" + body {{1}} = date); falls back to the
 // approved AL_WA_TEMPLATE until a dedicated one is approved.
+// the morning report covers up to YESTERDAY (nothing is dispatched before the 10 AM send)
+function almisReportDay(){ const d=new Date(Date.now()+5.5*3600e3); d.setUTCDate(d.getUTCDate()-1); return d.toISOString().slice(0,10); }
+function almisLabel(){ return new Date(almisReportDay()+"T00:00:00Z").toLocaleDateString("en-IN",{timeZone:"UTC",day:"2-digit",month:"short",year:"numeric"}); }
 async function buildAlMisPng(){
   let Resvg; try{ Resvg=(await import("@resvg/resvg-js")).Resvg; }catch(e){ throw new Error("resvg-js not available on server: "+e.message); }
   const ff=prodFontFiles();
-  const M=almisModel(await almisLoad(sql));
+  const M=almisModel(await almisLoad(sql), almisReportDay());
   const r=new Resvg(almisSvg(M,{report:true}), { fitTo:{ mode:"zoom", value:2 }, font:{ fontFiles:ff, loadSystemFonts: ff.length===0, defaultFontFamily:"DejaVu Sans" }, background:"#ffffff" });
   return Buffer.from(r.render().asPng());
 }
@@ -1054,7 +1057,7 @@ async function almisSendEmail(req){
   if(await amDone('al_mis','email')) return {skipped:'already sent today'};
   const recips=await wheelsRecipients(); const to=recipientEmails(recips,'almis_email');
   if(!to.length){ await logSend({report:'al_mis',channel:'email',status:'skipped',detail:'no recipients ticked for AL Sales Dashboard email'}); return {skipped:'no email recipients'}; }
-  try{ await almisMail(to, waToday());
+  try{ await almisMail(to, almisLabel());
     await logSend({report:'al_mis',channel:'email',status:'ok',total:to.length,ok:to.length,fail:0,detail:'Morning 10:00am: '+to.length+' recipient(s): '+to.join(', ')}); return { ok:true, sent_to:to }; }
   catch(e){ await logSend({report:'al_mis',channel:'email',status:'fail',total:to.length,ok:0,fail:to.length,detail:String(e.message||e)}); return {error:String(e.message||e)}; }
 }
@@ -1067,7 +1070,7 @@ async function almisSendWa(req){
   const base=(process.env.PUBLIC_URL||`https://${req.headers.host}`).replace(/\/$/,"");
   const url=base+"/al-mis-"+Date.now()+".png";
   await renderAndCachePng("almis").catch(()=>{});
-  const sent=[]; const label=waToday();
+  const sent=[]; const label=almisLabel();
   for(const num of nums){ try{ const r=await almisWaOne(num,url,label,true); sent.push({num,...r}); }catch(e){ sent.push({num,error:String(e.message||e)}); } }
   await logSend({ report:'al_mis', channel:'whatsapp', ...waSummary(sent, nameByMobile(recips)) });
   return { ok:true, sent };
@@ -1698,7 +1701,7 @@ async function handlerWheels(req, res){
       if (body.almis_mail_test) {
         const to = String(body.test_to||"").split(/[,; ]+/).map(x=>x.trim()).filter(Boolean);
         if (!to.length) return json(res, 400, { error: "enter an email address" });
-        try { await almisMail(to, waToday()); return json(res, 200, { ok:true, sent_to:to }); }
+        try { await almisMail(to, almisLabel()); return json(res, 200, { ok:true, sent_to:to }); }
         catch(e){ return json(res, 200, { ok:true, error:String(e.message||e) }); }
       }
       // AL Sales Dashboard (3 graphs) — test WhatsApp to ANY number typed on the settings page
@@ -1710,7 +1713,7 @@ async function handlerWheels(req, res){
         const base = (process.env.PUBLIC_URL || `https://${req.headers.host}`).replace(/\/$/, "");
         const url = base + "/al-mis-" + Date.now() + ".png";
         await renderAndCachePng("almis").catch(()=>{});
-        try { const r = await almisWaOne(num, url, waToday(), false); return json(res, 200, { ok:true, url, sent:[{ num, ...r }] }); }
+        try { const r = await almisWaOne(num, url, almisLabel(), false); return json(res, 200, { ok:true, url, sent:[{ num, ...r }] }); }
         catch(e){ return json(res, 200, { ok:true, url, sent:[{ num, error:String(e.message||e) }] }); }
       }
       // Ashok Leyland WhatsApp — test send from the settings page
