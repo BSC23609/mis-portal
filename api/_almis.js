@@ -7,7 +7,7 @@
 // ---------- storage ----------
 // One generic row table for every list-type sheet, plus one grid table for the free-form calc sheets.
 export const SHEETS = ["vendors", "plan", "dispatch", "po", "daily", "complaints", "tests"];
-export const GRIDS = ["price", "req", "patra", "gp350", "gimis", "hrpo"];
+export const GRIDS = ["price", "req", "patra", "gp350", "gimis", "hrpo", "pricing"];
 let _ensured = false;
 export async function ensureAlMis(sql) {
   if (_ensured) return;

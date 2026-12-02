@@ -52,6 +52,7 @@
         {id:'stock',     label:'Live Stock', href:BASE+'/al/index.html#stock'},
         {id:'statement', label:'Stock Statement', href:BASE+'/al/index.html#statement'},
         {id:'tracker',   label:'AL Tracker', href:BASE+'/al/mis.html#dashboard'},
+        {id:'pricing',   label:'Pricing', href:BASE+'/al/pricing.html'},
       ] },
     { id:'settings', label:'Settings', href:BASE+'/settings/index.html', screens:[
         {id:'settings', label:'Recipients & Notifications', href:BASE+'/settings/index.html'},

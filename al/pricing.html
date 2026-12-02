@@ -1,0 +1,128 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Ashok Leyland Pricing — Bharat Steel MIS</title>
+<link rel="icon" type="image/png" href="../stock/BSC.png"/>
+<!-- build 2026-12-02a — AL Pricing: month-wise price (entry) vs sales previous FY / this FY + % growth (marker: ALPRICE-1202A) -->
+<script>window.PORTAL={module:'al',screen:'pricing'}</script>
+<style>
+  .bar2{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0 8px}
+  .bar2 h2{margin:0;font-size:17px;font-weight:800}
+  .bar2 .sp{flex:1}
+  .bar2 select{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;font-weight:700}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;color:var(--ink)}
+  .btn:hover{border-color:var(--blue);color:var(--blue)}
+  .pwrap{overflow:auto;border:1px solid #222;background:#fff}
+  table.pr{border-collapse:collapse;font-size:13.5px;width:100%;min-width:1040px}
+  table.pr th,table.pr td{border:1px solid #333;padding:4px 6px;text-align:center;white-space:nowrap}
+  table.pr thead th{background:#000;color:#fff;font-weight:800;font-size:15px;text-transform:none;letter-spacing:0}
+  table.pr thead th.q{background:#ffff00;color:#e00000}
+  table.pr td.q{background:#ffff00;font-weight:800;font-size:15px}
+  table.pr td.lbl{text-align:left;font-weight:600;min-width:118px}
+  table.pr tr.cur td{background:#e4dfec}
+  table.pr tr.cur td.lbl{font-weight:800}
+  table.pr tr.cur td.q{background:#ffff00}
+  table.pr tr.gr td{font-weight:600}
+  table.pr tr.gr td.q{font-weight:800}
+  table.pr td.neg{color:#c00000}
+  table.pr td.mtd{color:#8a96a3;font-style:italic}
+  table.pr input{width:62px;border:1px solid transparent;background:transparent;text-align:center;font:inherit;padding:2px}
+  table.pr input:hover{border-color:#b9c7d4;background:#fff}
+  table.pr input:focus{border-color:var(--blue);background:#fffbea;outline:none}
+  table.pr input.saved{background:#e7f6ee}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:#34495e;margin:10px 2px}
+  .legend .sw{display:inline-block;width:14px;height:12px;border-radius:2px;margin-right:5px;vertical-align:-1px;border:1px solid #bbb}
+  .note{font-size:12px;color:var(--gray);margin:6px 2px}
+  .msg{font-size:12.5px}.msg.ok{color:var(--good)}.msg.err{color:var(--red)}
+</style>
+</head><body>
+<div class="pw"><div id="app"><div class="empty">Loading…</div></div></div>
+<footer id="foot"></footer>
+<script src="../_portal.js"></script>
+<script>
+const API = BASE + '/api/alsales';
+const MONTHS = ['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+const HEAD = ['April','May','June','July','August','Sep','Oct','Nov','Dec','Jan','Feb','March'];
+const E = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S = { model:null, grids:{} }, FY = '', PRICE = {};
+const fyOf = iso => { const y=+iso.slice(0,4), m=+iso.slice(5,7), s=m>=4?y:y-1; return String(s-2000).padStart(2,'0')+'-'+String(s-1999).padStart(2,'0'); };
+const prevFy = fy => { const a=+fy.slice(0,2)-1; return String(a).padStart(2,'0')+'-'+String(a+1).padStart(2,'0'); };
+const ymOf = (fy,i) => { const s=2000+(+fy.slice(0,2)); const y=i<9?s:s+1; return y+'-'+String(((i+3)%12)+1).padStart(2,'0'); };
+const istToday = () => new Date(Date.now()+5.5*3600e3).toISOString().slice(0,10);
+const n0 = v => v==null||v==='' ? '' : Math.round(v).toLocaleString('en-IN').replace(/,/g,'');
+
+async function api(body){ const r=await fetch(API,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const j=await r.json().catch(()=>({})); if(!r.ok||j.error) throw new Error(j.error||('HTTP '+r.status)); return j; }
+async function load(){
+  const r=await fetch(API+'?fmt=all&t='+Date.now(),{credentials:'same-origin'});
+  const j=await r.json().catch(()=>({})); if(!r.ok||j.error) throw new Error(j.error||('HTTP '+r.status));
+  S.model=j.model; S.grids=j.grids||{}; PRICE=JSON.parse(JSON.stringify((S.grids.pricing||{}).prices||{}));
+  FY = FY || fyOf(istToday());
+}
+// month-wise sales (MT): the app's dispatch register (Excel history + live SAP feed, cancelled excluded);
+// months the register does not cover (FY 25-26) come from the SAP month-wise totals.
+function salesOf(fy){
+  const disp=(S.model.monthly||{})[fy]||[], sap=((S.grids.sapmonthly||{}).m)||{};
+  return MONTHS.map((m,i)=>{ const d=+disp[i]||0, s=sap[ymOf(fy,i)]; return d>0 ? d : (s!=null ? +s : (d||0)); });
+}
+// 'done' = month over, 'cur' = month in progress, 'fut' = not started
+function stateOf(fy,i){ const ym=ymOf(fy,i), t=istToday().slice(0,7); return ym<t?'done':ym===t?'cur':'fut'; }
+const pct = (c,p) => p>0 ? Math.round((c-p)/p*100) : null;
+
+function render(){
+  const cur=FY, prv=prevFy(cur), sp=salesOf(prv), sc=salesOf(cur);
+  const fys=[...new Set(Object.keys(S.model.monthly||{}).concat([fyOf(istToday())]))].filter(f=>f>='26-27').sort();
+  const pIn=(fy,i)=>`<input inputmode="numeric" data-fy="${fy}" data-m="${MONTHS[i]}" value="${E((PRICE[fy]||{})[MONTHS[i]]??'')}" onchange="savePrice(this)"/>`;
+  let hd='<th>CUSTOMER</th>', r1='<td class="lbl">AL</td>', r2='<td class="lbl">Sales '+prv+'</td>', r3='<td class="lbl">AL</td>', r4='<td class="lbl">Sales '+cur+'</td>', r5='<td class="lbl">% growth</td>';
+  for(let q=0;q<4;q++){
+    for(let k=0;k<3;k++){
+      const i=q*3+k, st=stateOf(cur,i), g=st==='fut'?null:pct(sc[i],sp[i]);
+      hd+=`<th>${HEAD[i]}</th>`;
+      r1+=`<td>${pIn(prv,i)}</td>`; r2+=`<td>${n0(sp[i])}</td>`;
+      r3+=`<td>${pIn(cur,i)}</td>`; r4+=`<td>${st==='fut'?'':n0(sc[i])}</td>`;
+      r5+=`<td class="${st==='cur'?'mtd':(g!=null&&g<0?'neg':'')}"${st==='cur'?' title="Month in progress — month-to-date vs the full month last year"':''}>${g==null?'':g+'%'}</td>`;
+    }
+    // quarter: totals; growth like-for-like on completed months only (a running quarter is not compared with a full one)
+    const idx=[q*3,q*3+1,q*3+2], done=idx.filter(i=>stateOf(cur,i)==='done'), started=idx.filter(i=>stateOf(cur,i)!=='fut');
+    const qp=idx.reduce((a,i)=>a+sp[i],0), qc=started.reduce((a,i)=>a+sc[i],0);
+    const gc=done.reduce((a,i)=>a+sc[i],0), gp=done.reduce((a,i)=>a+sp[i],0), qg=done.length?pct(gc,gp):null;
+    hd+=`<th class="q">Q${q+1}</th>`;
+    r1+=`<td class="q" rowspan="2">${n0(qp)}</td>`;
+    r3+=`<td class="q" rowspan="2">${started.length?n0(qc):''}</td>`;
+    r5+=`<td class="q${qg!=null&&qg<0?' neg':''}"${done.length&&done.length<3?' title="Quarter in progress — compared on the '+done.length+' completed month(s) only"':''}>${qg==null?'':qg+'%'+(done.length<3?'*':'')}</td>`;
+  }
+  const sapAt=(S.grids.sapmonthly||{}).at;
+  $('app').innerHTML=`
+    <div class="bar2"><h2>Ashok Leyland — Pricing</h2>
+      <label style="font-size:12.5px;font-weight:700;color:var(--gray)">FY <select onchange="FY=this.value;render()">${fys.map(f=>`<option${f===cur?' selected':''}>${f}</option>`).join('')}</select> vs ${prv}</label>
+      <span class="sp"></span><span class="msg" id="msg"></span>
+      <button class="btn" onclick="dlXlsx()">Download Excel</button></div>
+    <div class="pwrap"><table class="pr" id="prTable"><thead><tr>${hd}</tr></thead><tbody>
+      <tr>${r1}</tr><tr>${r2}</tr><tr class="cur">${r3}</tr><tr class="cur">${r4}</tr><tr class="gr">${r5}</tr>
+    </tbody></table></div>
+    <div class="legend">
+      <span><i class="sw" style="background:#fff"></i><b>AL</b> rows = price (₹/MT) — your entry, click a cell to type; saves on its own</span>
+      <span><i class="sw" style="background:#e4dfec"></i>This year</span>
+      <span><b>Sales</b> rows = MT, auto from SAP / Dispatch Details (cancelled bills excluded)</span>
+      <span><b>% growth</b> = this year vs last year, same month — auto</span>
+    </div>
+    <div class="note">Q columns = quarter sales total. A quarter still running is compared on its completed months only (marked *); the current month's growth is shown in grey as month-to-date.
+      ${sapAt?'Previous-year sales from SAP, last updated '+new Date(sapAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+'.':'<b style="color:var(--red)">Previous-year (FY '+prv+') sales from SAP have not arrived yet</b> — they come with the next run of the SAP feed on the server (every 15 min, needs the updated refresh_al_sales.ps1).'}</div>`;
+}
+async function savePrice(inp){
+  const fy=inp.dataset.fy, m=inp.dataset.m, raw=inp.value.replace(/[, ₹]/g,'').trim();
+  if(raw!=='' && isNaN(+raw)){ inp.value=(PRICE[fy]||{})[m]??''; return; }
+  PRICE[fy]=PRICE[fy]||{}; if(raw==='') delete PRICE[fy][m]; else PRICE[fy][m]=Math.round(+raw);
+  inp.value=raw===''?'':PRICE[fy][m];
+  try{ await api({action:'save_grid', key:'pricing', grid:{prices:PRICE}}); inp.classList.add('saved'); setTimeout(()=>inp.classList.remove('saved'),900); $('msg').className='msg ok'; $('msg').textContent='Saved'; }
+  catch(e){ $('msg').className='msg err'; $('msg').textContent='Not saved: '+e.message; }
+}
+function dlXlsx(){
+  const go=()=>{ const ws=XLSX.utils.table_to_sheet($('prTable'),{raw:true}); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Pricing '+FY);
+    // table_to_sheet reads inputs as blank — put the typed prices in
+    const prv=prevFy(FY); MONTHS.forEach((m,i)=>{ const col=1+i+Math.floor(i/3); [[1,prv],[3,FY]].forEach(([row,fy])=>{ const v=(PRICE[fy]||{})[m]; if(v!=null) ws[XLSX.utils.encode_cell({r:row,c:col})]={t:'n',v}; }); });
+    XLSX.writeFile(wb,'AL Pricing FY '+FY+'.xlsx'); };
+  if(window.XLSX) return go();
+  const s=document.createElement('script'); s.src='https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'; s.onload=go; document.head.appendChild(s);
+}
+load().then(render).catch(e=>{ $('app').innerHTML='<div class="err">Could not load: '+E(e.message)+'</div>'; });
+</script>
+</body></html>

@@ -201,6 +201,12 @@ export async function sapSync(db, body) {
     await db`insert into al_mis_grid (key,grid,updated_by) values ('sapcancelled', ${JSON.stringify({ at: new Date().toISOString(), inv })}::jsonb, 'sap')
              on conflict (key) do update set grid=excluded.grid, updated_at=now(), updated_by='sap'`;
   }
+  if (Array.isArray(body.monthly)) {
+    // SAP month-wise AL sales (MT) back to FY 25-26 — feeds the Pricing tab's previous-year row
+    const m = {}; for (const x of body.monthly) { const ym = String(x.ym || "").slice(0, 7); if (/^\d{4}-\d{2}$/.test(ym)) m[ym] = Math.round((Number(x.qty) || 0) * 1000) / 1000; }
+    await db`insert into al_mis_grid (key,grid,updated_by) values ('sapmonthly', ${JSON.stringify({ at: new Date().toISOString(), m })}::jsonb, 'sap')
+             on conflict (key) do update set grid=excluded.grid, updated_at=now(), updated_by='sap'`;
+  }
   if (!lines.length) return { ok: true, note: "no lines" };
   const all = await db`select id, sheet, data from al_mis_rows where sheet in ('dispatch','po','vendors')`;
   const disp = all.filter(r => r.sheet === "dispatch"), po = all.filter(r => r.sheet === "po").map(r => r.data), ven = all.filter(r => r.sheet === "vendors").map(r => r.data);

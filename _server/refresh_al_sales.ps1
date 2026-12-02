@@ -90,7 +90,15 @@ try{
   Log ("SAP: " + $cancelled.Count + " cancelled invoice no(s)")
 }catch{ Log ("WARN cancelled-invoice query failed: " + $_.Exception.Message) }
 
-$payload = @{ from = $From; lines = $lines; cancelled = @($cancelled) }
+# month-wise AL sales from FY 25-26 (for the Pricing tab's previous-year sales and % growth)
+$monthly = @()
+try{
+  $mt = Q "SELECT CONVERT(char(7), h.DocDate, 120) AS ym, SUM(l.Quantity) AS qty FROM OINV h JOIN INV1 l ON l.DocEntry = h.DocEntry WHERE h.CardCode = '$Card' AND h.CANCELED = 'N' AND h.DocDate >= '2025-04-01' GROUP BY CONVERT(char(7), h.DocDate, 120)"
+  foreach($m in $mt.Rows){ $monthly += [pscustomobject]@{ ym = [string]$m["ym"]; qty = [double]$m["qty"] } }
+  Log ("SAP: " + $monthly.Count + " month(s) of AL sales since Apr-2025")
+}catch{ Log ("WARN monthly sales query failed: " + $_.Exception.Message) }
+
+$payload = @{ from = $From; lines = $lines; cancelled = @($cancelled); monthly = @($monthly) }
 $json = $payload | ConvertTo-Json -Depth 5 -Compress
 $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
 try{
