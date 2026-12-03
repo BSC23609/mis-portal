@@ -296,7 +296,7 @@ export function chartsSvg(M, opt = {}) {
   ], { labelAll: true, lblSize: 11 }));
   y += H3 + 12;
   }
-  el.push(`<text x="20" y="${y + 8}" font-size="10.5" fill="#999">${report ? "Computer-generated report - may contain mistakes.  Bharat Steel (Chennai) Pvt. Ltd. · info@bharatsteels.in" : "System generated from the AL Sales MIS (mis.bharatsteels.in) — may contain mistakes."}</text>`);
+  el.push(`<text x="20" y="${y + 8}" font-size="10.5" fill="#999">${report ? "Computer-generated report - may contain mistakes.  Bharat Steel (Chennai) Pvt. Ltd. · info@bharatsteels.in  ·  generated " + new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "System generated from the AL Sales MIS (mis.bharatsteels.in) — may contain mistakes."}</text>`);
   const H = y + 20;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="DejaVu Sans, Arial, sans-serif"><rect width="${W}" height="${H}" fill="${report ? "#ffffff" : "#f5f7f9"}"/>${el.join("")}</svg>`;
 }

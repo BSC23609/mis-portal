@@ -1098,7 +1098,7 @@ async function handlerWheels(req, res){
     }
     // AL Sales MIS — the 3 Dashboard graphs (Trend / Daily cumulative sales / Fiscal year) as one PNG
     if (req.method === "GET" && fmt === "almispng"){
-      const png = await cachedPng("almis", 60);
+      const png = await cachedPng("almis", 5);   // near-live: an edit in Daily Entry shows in the very next send
       res.setHeader("Content-Type", "image/png");
       res.setHeader("Content-Disposition", 'inline; filename="BSC_AshokLeyland_Dashboard_' + new Date().toISOString().slice(0,10).replace(/-/g,"") + '.png"');
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
