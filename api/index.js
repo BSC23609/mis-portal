@@ -1488,7 +1488,7 @@ async function handlerWheels(req, res){
               if(!almisTemplates().length) out.whatsapp={ skipped:"ALMIS_WA_TEMPLATE / AL_WA_TEMPLATE not set on server" };
               else if(!nums.length) out.whatsapp={ skipped:"no recipients ticked for WhatsApp" };
               else { const url=base+"/al-mis-"+Date.now()+".png"; await renderAndCachePng("almis").catch(()=>{});
-                const sent=[]; for(const num of nums){ try{ sent.push({num,...await almisWaOne(num,url,nowIST,true)}); }catch(e){ sent.push({num,error:String(e.message||e)}); } }
+                const sent=[]; for(const num of nums){ try{ sent.push({num,...await almisWaOne(num,url,almisLabel(),true)}); }catch(e){ sent.push({num,error:String(e.message||e)}); } }
                 await logSend({ report:'al_mis', channel:'whatsapp', ...waSummary(sent, nameByMobile(recips)) }); out.whatsapp={ count:nums.length, sent }; }
             } catch(e){ out.whatsapp={ error:String(e.message||e) }; }
           } else if (rep==='al'){
