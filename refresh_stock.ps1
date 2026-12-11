@@ -49,7 +49,7 @@ $connStr="Server=$($ini.server);Database=$($ini.database);User Id=$dbUser;Passwo
 function Invoke-Sql($sql){
   $conn=New-Object System.Data.SqlClient.SqlConnection $connStr
   $conn.Open()
-  $cmd=$conn.CreateCommand(); $cmd.CommandText=$sql; $cmd.CommandTimeout=120
+  $cmd=$conn.CreateCommand(); $cmd.CommandText=$sql; $cmd.CommandTimeout=300
   $da=New-Object System.Data.SqlClient.SqlDataAdapter $cmd
   $dt=New-Object System.Data.DataTable; [void]$da.Fill($dt)
   $conn.Close(); return ,$dt   # comma stops PowerShell unrolling the table into rows
