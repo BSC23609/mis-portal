@@ -183,12 +183,31 @@ async function saveEdit(){
 async function delRow(key,id){ if(!confirm('Delete this row?')) return; try{ await api({action:'delete',sheet:REG[key].sheet,id}); await load(); render(); }catch(e){ alert(e.message); } }
 
 // ---------------------------------------------------------------- Scan Log: PO screenshot -> OCR -> PO Status (no duplicates)
-let SCAN=null;
+let SCAN=null, SCAN_PASTE=null;
 function scanStart(){
+  // hidden file input (fallback / "choose file")
   let inp=$('scanFile');
   if(!inp){ inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.id='scanFile'; inp.style.display='none';
     inp.onchange=()=>{ const f=inp.files&&inp.files[0]; inp.value=''; if(f) scanFile(f); }; document.body.appendChild(inp); }
-  inp.click();
+  // open the paste box
+  scanModal(`<div class="bar2" style="margin:0 0 6px"><h2>Scan PO screenshot</h2></div>
+    <div id="scanDrop" tabindex="0" onclick="$('scanFile').click()"
+      style="border:2px dashed #b9c7d4;border-radius:10px;padding:38px 16px;text-align:center;color:#57667a;outline:none;cursor:pointer;background:#f7fafc">
+      <div style="font-size:30px">📋</div>
+      <div style="font-weight:700;margin-top:6px;color:#2a3744">Paste your screenshot here — press Ctrl + V</div>
+      <div style="font-size:12px;margin-top:4px">or <span style="color:var(--blue);text-decoration:underline">choose an image file</span>, or drag an image in</div>
+      <div style="font-size:11px;margin-top:8px;color:#8a96a3">Take a screenshot (Windows: Win + Shift + S), then click here and press Ctrl + V</div>
+    </div>
+    <div style="text-align:right;margin-top:12px"><button class="btn" onclick="scanClose()">Cancel</button></div>`);
+  // listen for a pasted image anywhere while the box is open
+  if(!SCAN_PASTE){ SCAN_PASTE=e=>{ const items=(e.clipboardData&&e.clipboardData.items)||[];
+    for(const it of items){ if(it.type&&it.type.indexOf('image')===0){ const f=it.getAsFile(); if(f){ e.preventDefault(); scanFile(f); return; } } } };
+    document.addEventListener('paste',SCAN_PASTE); }
+  const d=$('scanDrop'); if(d){ d.focus();
+    d.ondragover=e=>{ e.preventDefault(); d.style.borderColor='var(--blue)'; };
+    d.ondragleave=()=>{ d.style.borderColor='#b9c7d4'; };
+    d.ondrop=e=>{ e.preventDefault(); d.style.borderColor='#b9c7d4'; const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) scanFile(f); };
+  }
 }
 function scanDownscale(file,maxW){ return new Promise((ok,no)=>{ const fr=new FileReader();
   fr.onload=()=>{ const img=new Image(); img.onload=()=>{ let w=img.width,h=img.height; if(w>maxW){ h=Math.round(h*maxW/w); w=maxW; }
@@ -196,6 +215,7 @@ function scanDownscale(file,maxW){ return new Promise((ok,no)=>{ const fr=new Fi
     img.onerror=()=>no(new Error('that file is not a readable image')); img.src=fr.result; };
   fr.onerror=()=>no(new Error('could not read the file')); fr.readAsDataURL(file); }); }
 async function scanFile(file){
+  if(SCAN_PASTE){ document.removeEventListener('paste',SCAN_PASTE); SCAN_PASTE=null; }
   scanModal('<div class="empty">Reading the screenshot… this takes a few seconds.</div>');
   try{ const img=await scanDownscale(file,1600); const j=await api({action:'scan',image:img}); SCAN=j.rows||[]; scanShowPreview(j.counts||{}); }
   catch(e){ scanModal('<div class="err">Scan failed: '+esc(e.message)+'</div><div style="text-align:right;margin-top:12px"><button class="btn" onclick="scanClose()">Close</button></div>'); }
@@ -230,7 +250,7 @@ function scanModal(html){
   if(!m){ m=document.createElement('div'); m.id='scanModal'; m.style.cssText='position:fixed;inset:0;background:rgba(12,22,34,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px'; document.body.appendChild(m); }
   m.innerHTML='<div style="background:#fff;border-radius:12px;max-width:1020px;width:100%;max-height:88vh;overflow:auto;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.3)">'+html+'</div>';
 }
-function scanClose(){ const m=$('scanModal'); if(m) m.remove(); SCAN=null; }
+function scanClose(){ const m=$('scanModal'); if(m) m.remove(); SCAN=null; if(SCAN_PASTE){ document.removeEventListener('paste',SCAN_PASTE); SCAN_PASTE=null; } }
 
 // ---------------------------------------------------------------- dashboard
 function viewDashboard(){
