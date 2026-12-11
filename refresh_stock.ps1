@@ -686,22 +686,36 @@ ORDER BY CASE T1.U_Machcode
   [IO.File]::WriteAllText("$StockDir\mis_meta.json", ($meta | ConvertTo-Json -Compress), $enc)
   Log "MIS CSVs written."
 
-  # ---- push (pull-first to avoid the race we hit on weighbridge) ----
-  Push-Location $RepoDir
-  # git writes warnings to stderr; under EAP=Stop + 2>&1 those become terminating errors.
-  # Judge git by exit code only.
-  $prevEap=$ErrorActionPreference; $ErrorActionPreference='Continue'
-  try{
-    git add coils.csv plates.csv mis_stock.csv mis_sales.csv mis_purchase.csv production.csv mis_jobwork_flow.csv mis_jobwork_docs.csv mis_jobwork_balance.csv mis_meta.json wheels_stock.csv wheels_proddaily.csv wheels_prod_schedule.csv wheels_traceability.csv wheels_statement_moves.csv wheels_meta.json 2>&1 | Out-Null
-    $stamp=[DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
-    git commit -m "stock refresh $stamp" 2>&1 | Out-Null          # no-op if nothing changed
-    # commit first, THEN rebase: -X theirs = keep our freshly generated CSVs on conflict,
-    # --autostash tolerates any other unstaged edits sitting in the checkout
-    $pull = git pull --rebase --autostash -X theirs 2>&1
-    if($LASTEXITCODE -ne 0){ git rebase --abort 2>&1 | Out-Null; throw "git pull failed: $pull" }
-    $push = git push 2>&1
-    if($LASTEXITCODE -ne 0){ throw "git push failed: $push" }
-  } finally { $ErrorActionPreference=$prevEap; Pop-Location }
+  # ---- push: robust, self-healing git sync (clears stuck rebases + retries) ----
+  # Defined here, reused for the dispatch repo below. git warnings go to stderr; under
+  # EAP=Stop + 2>&1 those become terminating errors, so git is judged by exit code only.
+  function Invoke-GitSync {
+    param([string]$RepoDir,[string]$Message,[string[]]$AddPaths)
+    Push-Location $RepoDir
+    $prevEap=$ErrorActionPreference; $ErrorActionPreference='Continue'
+    try{
+      # 1) clear any half-finished rebase/merge a previous run left behind (machine slept,
+      #    network dropped, or the task was killed mid-rebase). THIS is what froze the feed
+      #    before: a leftover .git\rebase-merge makes every later pull fail until cleared.
+      foreach($d in @('.git\rebase-merge','.git\rebase-apply')){ if(Test-Path $d){ git rebase --abort 2>&1 | Out-Null; if(Test-Path $d){ Remove-Item -Recurse -Force $d 2>&1 | Out-Null } } }
+      if(Test-Path '.git\MERGE_HEAD'){ git merge --abort 2>&1 | Out-Null }
+      # 2) stage + commit this run's data (commit is a no-op if nothing changed)
+      git add $AddPaths 2>&1 | Out-Null
+      git commit -m $Message 2>&1 | Out-Null
+      # 3) pull (keep OUR fresh CSVs on conflict) then push, retrying transient network failures
+      $err=''
+      for($i=1;$i -le 4;$i++){
+        $pull = git pull --rebase --autostash -X theirs 2>&1
+        if($LASTEXITCODE -ne 0){ git rebase --abort 2>&1 | Out-Null; $err="git pull failed: $pull"; Start-Sleep -Seconds (5*$i); continue }
+        $push = git push 2>&1
+        if($LASTEXITCODE -eq 0){ return }          # success
+        $err="git push failed: $push"; Start-Sleep -Seconds (5*$i)
+      }
+      throw $err
+    } finally { $ErrorActionPreference=$prevEap; Pop-Location }
+  }
+  $stamp=[DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
+  Invoke-GitSync -RepoDir $RepoDir -Message "stock refresh $stamp" -AddPaths @('coils.csv','plates.csv','mis_stock.csv','mis_sales.csv','mis_purchase.csv','production.csv','mis_jobwork_flow.csv','mis_jobwork_docs.csv','mis_jobwork_balance.csv','mis_meta.json','wheels_stock.csv','wheels_proddaily.csv','wheels_prod_schedule.csv','wheels_traceability.csv','wheels_statement_moves.csv','wheels_meta.json')
   Log "Pushed. Done."
 
   # ======================= DISPATCH (weighbridge) =======================
@@ -726,17 +740,8 @@ ORDER BY CASE T1.U_Machcode
     [IO.File]::WriteAllText((Join-Path $DispatchDir 'data.csv'), (ConvertTo-CsvText $wb), $enc)
     Log "dispatch\data.csv written ($($wb.Rows.Count) rows)."
 
-    Push-Location $DispatchRepo
-    $prevEap=$ErrorActionPreference; $ErrorActionPreference='Continue'
-    try{
-      git add dispatch/data.csv 2>&1 | Out-Null
-      $stamp=[DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
-      git commit -m "dispatch refresh $stamp" 2>&1 | Out-Null       # no-op if nothing changed
-      $pull = git pull --rebase --autostash -X theirs 2>&1
-      if($LASTEXITCODE -ne 0){ git rebase --abort 2>&1 | Out-Null; throw "git pull failed: $pull" }
-      $push = git push 2>&1
-      if($LASTEXITCODE -ne 0){ throw "git push failed: $push" }
-    } finally { $ErrorActionPreference=$prevEap; Pop-Location }
+    $stamp=[DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
+    Invoke-GitSync -RepoDir $DispatchRepo -Message "dispatch refresh $stamp" -AddPaths @('dispatch/data.csv')
     Log "Dispatch pushed. Done."
   }
   catch{ Log "WARN: dispatch refresh failed ($($_.Exception.Message)) - stock is unaffected; data.csv keeps its previous contents" }
