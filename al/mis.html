@@ -2,7 +2,7 @@
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Ashok Leyland Sales MIS — Bharat Steel MIS</title>
 <link rel="icon" type="image/png" href="../stock/BSC.png"/>
-<!-- build 2026-12-01a — AL Sales MIS (replaces AL (FY26-28).xlsx) (marker: ALMIS-1201A) -->
+<!-- build 2026-12-11a — AL Sales MIS + Scan Log (PO screenshot OCR) (marker: ALMIS-1211A) -->
 <script>window.PORTAL={module:'al',screen:'tracker'}</script>
 <style>
   .bar2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0}
@@ -168,6 +168,7 @@ function regView(key, opt={}){
     ${opt.note?'<div class="note">'+opt.note+'</div>':''}
     ${cfg.markSrc?`<div class="srclegend"><span><i class="sw" style="background:#FAC090"></i>User entry column</span><span><i class="sw" style="background:#c6e9d4"></i>Auto column (<b>auto</b>) — Billed from Dispatch Details, Balance, Bal − Stock, Open Value</span><span class="sep">Rows by grade:</span><span><i class="sw" style="background:#DBEEF4"></i>IS2062 / YS240</span><span><i class="sw" style="background:#fff;border:1px solid #ccc"></i>YS550</span><span><i class="sw" style="background:#558ED5"></i>YS350</span><span><i class="sw" style="background:#FFFF00"></i>BSK46</span></div>`:''}
     <div class="filters"><input type="search" placeholder="Search…" value="${esc(q.s||'')}" oninput="Q['${key}'].s=this.value;clearTimeout(window._st);window._st=setTimeout(render,250)"/>${fhtml}
+      ${key==='po'?`<button class="btn" onclick="scanStart()" title="Upload a screenshot of the PO details — it reads the rows and updates PO Status automatically, with no duplicates">📷 Scan Log</button>`:''}
       ${key==='po'?`<label><input type="checkbox"${q.openOnly!==false?' checked':''} onchange="Q.po.openOnly=this.checked;render()"/> Only lines with balance</label>`:''}
       <span class="fcount">${rows.length} row(s)${rows.length>lim?` · showing ${lim} · <a class="clr" onclick="Q['${key}'].all=1;render()">show all</a>`:''}</span></div>
     <div class="card" style="padding:0"><div class="tblwrap scroll" style="max-height:70vh"><table class="reg"><thead><tr>${head}</tr></thead>
@@ -180,6 +181,56 @@ async function saveEdit(){
   try{ await api({action:'save',sheet:cfg.sheet,row}); EDIT=null; await load(); render(); }catch(e){ alert('Save failed: '+e.message); }
 }
 async function delRow(key,id){ if(!confirm('Delete this row?')) return; try{ await api({action:'delete',sheet:REG[key].sheet,id}); await load(); render(); }catch(e){ alert(e.message); } }
+
+// ---------------------------------------------------------------- Scan Log: PO screenshot -> OCR -> PO Status (no duplicates)
+let SCAN=null;
+function scanStart(){
+  let inp=$('scanFile');
+  if(!inp){ inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.id='scanFile'; inp.style.display='none';
+    inp.onchange=()=>{ const f=inp.files&&inp.files[0]; inp.value=''; if(f) scanFile(f); }; document.body.appendChild(inp); }
+  inp.click();
+}
+function scanDownscale(file,maxW){ return new Promise((ok,no)=>{ const fr=new FileReader();
+  fr.onload=()=>{ const img=new Image(); img.onload=()=>{ let w=img.width,h=img.height; if(w>maxW){ h=Math.round(h*maxW/w); w=maxW; }
+    const cv=document.createElement('canvas'); cv.width=w; cv.height=h; cv.getContext('2d').drawImage(img,0,0,w,h); ok(cv.toDataURL('image/jpeg',0.92)); };
+    img.onerror=()=>no(new Error('that file is not a readable image')); img.src=fr.result; };
+  fr.onerror=()=>no(new Error('could not read the file')); fr.readAsDataURL(file); }); }
+async function scanFile(file){
+  scanModal('<div class="empty">Reading the screenshot… this takes a few seconds.</div>');
+  try{ const img=await scanDownscale(file,1600); const j=await api({action:'scan',image:img}); SCAN=j.rows||[]; scanShowPreview(j.counts||{}); }
+  catch(e){ scanModal('<div class="err">Scan failed: '+esc(e.message)+'</div><div style="text-align:right;margin-top:12px"><button class="btn" onclick="scanClose()">Close</button></div>'); }
+}
+function scanShowPreview(counts){
+  const rows=SCAN||[];
+  if(!rows.length){ scanModal('<div class="err">No PO rows were found in that image.</div><div style="text-align:right;margin-top:12px"><button class="btn" onclick="scanClose()">Close</button></div>'); return; }
+  const tag=s=> s==='new'?'<span class="st done">New</span>' : s==='update'?'<span class="st amb">Update</span>' : '<span class="st sc">Duplicate</span>';
+  const body=rows.map((r,i)=>`<tr>
+    <td><input type="checkbox" class="scck" data-i="${i}"${r._status==='dup'?'':' checked'}/></td>
+    <td class="nw">${tag(r._status)}</td><td>${esc(r.material)}</td><td class="wrap">${esc(r.item)}</td><td>${esc(r.po_no)}</td>
+    <td class="nw">${fmtD(r.po_date)}</td><td>${esc(r.grade)}</td><td class="num">${f2(r.po_qty)}</td><td class="num">${f2(r.price)}</td></tr>`).join('');
+  scanModal(`<div class="bar2" style="margin:0 0 6px"><h2>Scanned PO rows</h2></div>
+    <div class="note">${counts.new||0} new · ${counts.update||0} to update · ${counts.dup||0} duplicate (unticked, will be skipped). Check each value, untick anything you don't want, then Apply. Rows match on <b>PO No + Material</b>, so nothing is duplicated.</div>
+    <div class="card" style="padding:0"><div class="tblwrap scroll" style="max-height:52vh"><table class="reg"><thead><tr>
+      <th><input type="checkbox" id="scAll" checked onchange="document.querySelectorAll('.scck').forEach(c=>c.checked=this.checked)"/></th>
+      <th>Status</th><th>Material No.</th><th>Item</th><th>PO No.</th><th>PO Dt.</th><th>Grade</th><th class="num">PO Qty</th><th class="num">Price</th>
+    </tr></thead><tbody>${body}</tbody></table></div></div>
+    <div style="text-align:right;margin-top:12px"><button class="btn" onclick="scanClose()">Cancel</button> <button class="btn pri" onclick="scanApply(this)">Apply to PO Status</button></div>`);
+}
+async function scanApply(btn){
+  const idx=Array.from(document.querySelectorAll('.scck')).filter(c=>c.checked).map(c=>+c.dataset.i);
+  const rows=idx.map(i=>SCAN[i]).filter(Boolean);
+  if(!rows.length){ alert('Nothing ticked to apply.'); return; }
+  btn.disabled=true; btn.textContent='Applying…';
+  try{ const j=await api({action:'scan_apply',rows}); scanClose(); await load(); render();
+    alert('Done — '+ (j.added||0)+' added, '+(j.updated||0)+' updated, '+(j.skipped||0)+' skipped.'); }
+  catch(e){ btn.disabled=false; btn.textContent='Apply to PO Status'; alert('Apply failed: '+e.message); }
+}
+function scanModal(html){
+  let m=$('scanModal');
+  if(!m){ m=document.createElement('div'); m.id='scanModal'; m.style.cssText='position:fixed;inset:0;background:rgba(12,22,34,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px'; document.body.appendChild(m); }
+  m.innerHTML='<div style="background:#fff;border-radius:12px;max-width:1020px;width:100%;max-height:88vh;overflow:auto;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.3)">'+html+'</div>';
+}
+function scanClose(){ const m=$('scanModal'); if(m) m.remove(); SCAN=null; }
 
 // ---------------------------------------------------------------- dashboard
 function viewDashboard(){

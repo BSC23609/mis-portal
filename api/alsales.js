@@ -7,7 +7,7 @@
 //   POST {action:'save_grid', key, grid}      save one free-form calc sheet (Price Matrix, AL REQ, Patra Pipe, GP350, GI MIS, HRPO)
 //   POST {action:'import', sheets, grids, replace:[...]}   one-shot import from the Excel (parsed in the browser)
 // Auth: when AUTH_SECRET is set (portal login on), a valid portal session cookie is required.
-// build 2026-12-01a (marker: ALSALES-1201A)
+// build 2026-12-11a — Scan Log: OCR a PO screenshot into PO Status, dedup on PO No + Material (marker: ALSALES-1211A)
 import { neon } from "@neondatabase/serverless";
 import { ensureAlMis, loadAll, buildModel, chartsSvg, SHEETS, GRIDS } from "./_almis.js";
 
@@ -43,6 +43,65 @@ function clean(sheet, row) {
     o[k] = v;
   }
   return o;
+}
+
+// ---- Scan Log: read a PO screenshot with Claude vision, map to PO rows, dedup on PO No + Material ----
+const SCAN_FIELDS = ["material", "item", "po_no", "po_date", "grade", "po_qty", "price"];
+const normKey = s => String(s == null ? "" : s).toUpperCase().replace(/[\s\-]/g, "").trim();
+function poIso(v) {
+  if (v == null || v === "") return "";
+  const s = String(v).trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m) return m[1] + "-" + m[2] + "-" + m[3];
+  m = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/.exec(s);
+  if (m) { let y = m[3]; if (y.length === 2) y = "20" + y; return y + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0"); }
+  const MON = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
+  m = /^(\d{1,2})[-\/ ]([A-Za-z]{3,})[-\/ ](\d{2,4})$/.exec(s);
+  if (m) { const mo = MON[m[2].slice(0, 3).toLowerCase()]; if (mo) { let y = m[3]; if (y.length === 2) y = "20" + y; return y + "-" + mo + "-" + m[1].padStart(2, "0"); } }
+  return s;
+}
+const toNum = v => { if (v == null || v === "") return ""; const n = Number(String(v).replace(/[, ]/g, "")); return isFinite(n) ? n : ""; };
+function normScanRow(r) {
+  r = r || {};
+  return { material: String(r.material || "").trim(), item: String(r.item || "").trim(), po_no: String(r.po_no || "").trim(),
+    po_date: poIso(r.po_date), grade: String(r.grade || "").trim(), po_qty: toNum(r.po_qty), price: toNum(r.price) };
+}
+function fieldEq(f, a, b) {
+  if (f === "po_date") return poIso(a) === poIso(b);
+  if (f === "po_qty" || f === "price") return toNum(a) === toNum(b);
+  return String(a == null ? "" : a).trim() === String(b == null ? "" : b).trim();
+}
+async function scanExtract(dataUrl) {
+  const key = process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY;
+  if (!key) throw new Error("Scan is not set up yet — add ANTHROPIC_API_KEY in Vercel (Project → Settings → Environment Variables) and redeploy.");
+  const m = /^data:([^;]+);base64,(.+)$/s.exec(String(dataUrl || ""));
+  if (!m) throw new Error("bad image");
+  const media = m[1], b64 = m[2];
+  const model = process.env.SCAN_MODEL || "claude-sonnet-5-5";
+  const prompt = 'This image is a Purchase Order (PO) status table. Read every data row and return ONLY a JSON array (no prose, no code fence). Each element: {"material":string,"item":string,"po_no":string,"po_date":"YYYY-MM-DD","grade":string,"po_qty":number,"price":number}. material=Material No., item=full Item description exactly as shown, po_no=PO No., po_date=PO Date as YYYY-MM-DD, grade=Grade text as shown, po_qty=PO Qty as a number, price=Price as a number. Skip header rows and any Total row. If a cell is blank use "" (or null for numbers). Copy values exactly as printed; never invent or guess a value.';
+  const resp = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model, max_tokens: 4000, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: media, data: b64 } }, { type: "text", text: prompt }] }] })
+  });
+  const j = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error("vision API: " + ((j && j.error && j.error.message) || ("HTTP " + resp.status)));
+  let txt = ((j.content && j.content.map(c => c.text || "").join("")) || "").trim();
+  txt = txt.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const a = txt.indexOf("["), z = txt.lastIndexOf("]");
+  if (a < 0 || z < 0) throw new Error("could not read any rows from the image");
+  let arr; try { arr = JSON.parse(txt.slice(a, z + 1)); } catch (e) { throw new Error("could not parse the scanned rows"); }
+  return (Array.isArray(arr) ? arr : []).map(normScanRow).filter(r => r.material || r.po_no);
+}
+function classifyScan(scanRows, existing) {
+  const byKey = {}; for (const r of existing) { const d = r.data || {}; byKey[normKey(d.po_no) + "|" + normKey(d.material)] = { id: r.id, data: d }; }
+  const seen = {};
+  return scanRows.map(r => {
+    const k = normKey(r.po_no) + "|" + normKey(r.material);
+    const ex = byKey[k];
+    if (!ex) { if (seen[k]) return { ...r, _status: "dup" }; seen[k] = 1; return { ...r, _status: "new" }; }
+    const same = SCAN_FIELDS.every(f => fieldEq(f, ex.data[f], r[f]));
+    return { ...r, _status: same ? "dup" : "update", _id: ex.id };
+  });
 }
 
 // ---- auth (same signed cookie as the rest of the portal; see api/index.js handlerAuth) ----
@@ -137,6 +196,39 @@ export default async function handler(req, res) {
           out["grid:" + k] = Object.keys((grids[k] || {}).cells || {}).length + " cells";
         }
         return json(res, 200, { ok: true, imported: out });
+      }
+      if (act === "scan") {
+        // OCR a PO screenshot -> classified rows for a preview (nothing is written here)
+        const rows = await scanExtract(b.image);
+        const existing = await db`select id, data from al_mis_rows where sheet='po'`;
+        const cls = classifyScan(rows, existing);
+        const counts = { new: 0, update: 0, dup: 0 }; for (const r of cls) counts[r._status] = (counts[r._status] || 0) + 1;
+        return json(res, 200, { ok: true, rows: cls, counts });
+      }
+      if (act === "scan_apply") {
+        // write the confirmed scanned rows; re-match server-side so duplicates can never be inserted
+        const rows = Array.isArray(b.rows) ? b.rows : [];
+        const existing = await db`select id, data from al_mis_rows where sheet='po'`;
+        const byKey = {}; for (const r of existing) { const d = r.data || {}; byKey[normKey(d.po_no) + "|" + normKey(d.material)] = { id: r.id, data: d }; }
+        let mx = (await db`select coalesce(max(pos),0) as p from al_mis_rows where sheet='po'`)[0].p;
+        let added = 0, updated = 0, skipped = 0;
+        for (const raw of rows) {
+          const r = normScanRow(raw);
+          if (!(r.material || r.po_no)) { skipped++; continue; }
+          const fields = clean("po", r);
+          const k = normKey(r.po_no) + "|" + normKey(r.material);
+          const ex = byKey[k];
+          if (ex) {
+            const d = { ...ex.data, ...fields };
+            if (JSON.stringify(d) !== JSON.stringify(ex.data)) { await db`update al_mis_rows set data=${JSON.stringify(d)}::jsonb, updated_at=now(), updated_by=${who} where id=${ex.id}`; updated++; byKey[k] = { id: ex.id, data: d }; }
+            else skipped++;
+          } else {
+            mx++;
+            const ins = await db`insert into al_mis_rows (sheet,pos,data,updated_by) values ('po', ${mx}, ${JSON.stringify(fields)}::jsonb, ${who}) returning id`;
+            byKey[k] = { id: ins[0].id, data: fields }; added++;
+          }
+        }
+        return json(res, 200, { ok: true, added, updated, skipped });
       }
       return json(res, 400, { error: "unknown action" });
     }
