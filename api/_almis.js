@@ -2,7 +2,7 @@
 // Replaces the manual "AL (FY26-28).xlsx" workbook. Imported by api/alsales.js (screens/CRUD)
 // and api/index.js (the 3-graph Dashboard report: PNG, email, WhatsApp, cron).
 // Files in /api starting with "_" are NOT deployed as their own serverless functions.
-// build 2026-12-01a (marker: ALMIS-1201A)
+// build 2026-12-12a — report image now also carries the full PO STATUS (MIS) table (marker: ALMIS-1212A)
 
 // ---------- storage ----------
 // One generic row table for every list-type sheet, plus one grid table for the free-form calc sheets.
@@ -256,8 +256,67 @@ function linePanel(ox, oy, W, H, title, labels, series, opt = {}) {
   });
   return el.join("");
 }
+// ---------- PO STATUS (MIS) table for the report image ----------
+const cut = (s, k) => { s = String(s == null ? "" : s); return s.length > k ? s.slice(0, k - 1) + "…" : s; };
+function poTable(ox, oy, W, M) {
+  const rows = M.po || [];
+  const cols = [
+    { k: "material", t: "Material No.", w: 90, a: "l" }, { k: "item", t: "Item", w: 250, a: "l" },
+    { k: "po_no", t: "PO No.", w: 96, a: "l" }, { k: "po_date", t: "PO Dt.", w: 66, a: "l" },
+    { k: "grade", t: "Grade", w: 58, a: "l" }, { k: "po_qty", t: "PO Qty", w: 58, a: "r" },
+    { k: "billed", t: "Billed", w: 62, a: "r" }, { k: "balance", t: "Balance", w: 66, a: "r" },
+    { k: "sc", t: "SC", w: 32, a: "c" }, { k: "stock", t: "Stock", w: 58, a: "r" },
+    { k: "ctl_plan", t: "CTL", w: 52, a: "r" }, { k: "in_transit", t: "In Tr.", w: 56, a: "r" },
+    { k: "a0_30", t: "0-30", w: 56, a: "r" }, { k: "a31_60", t: "31-60", w: 56, a: "r" },
+    { k: "a60", t: ">60", w: 50, a: "r" }, { k: "price", t: "Price", w: 66, a: "r" }
+  ];
+  const sumW = cols.reduce((s, c) => s + c.w, 0), scl = W / sumW;
+  let x = ox; for (const c of cols) { c.x = x; c.ww = c.w * scl; x += c.ww; }
+  const col = k => cols.find(c => c.k === k);
+  const f = v => { if (v === null || v === undefined || v === "") return ""; const num = Number(String(v).replace(/,/g, "")); return isFinite(num) ? num.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : ESC(String(v)); };
+  const el = [];
+  const titleH = 30, headH = 26, rowH = 22;
+  el.push(`<text x="${ox + W / 2}" y="${oy + 20}" text-anchor="middle" font-size="16" font-weight="700" fill="#4a4a4a">PO STATUS (MIS)</text>`);
+  let y = oy + titleH; const top = y;
+  const place = (c, ty, val, o = {}) => { const tx = c.a === "r" ? c.x + c.ww - 6 : c.a === "c" ? c.x + c.ww / 2 : c.x + 6; const anc = c.a === "r" ? "end" : c.a === "c" ? "middle" : "start"; el.push(`<text x="${tx}" y="${ty}" text-anchor="${anc}" font-size="${o.size || 9.3}" ${o.bold ? 'font-weight="700"' : ""} fill="${o.fill || "#1a2233"}">${val}</text>`); };
+  el.push(`<rect x="${ox}" y="${y}" width="${W}" height="${headH}" fill="#0e2a47"/>`);
+  for (const c of cols) place(c, y + 17, ESC(c.t), { bold: true, fill: "#fff", size: 10 });
+  y += headH;
+  const tot = { po_qty: 0, billed: 0, balance: 0, stock: 0, ctl_plan: 0, in_transit: 0, a0_30: 0, a31_60: 0, a60: 0 };
+  rows.forEach((r, i) => {
+    if (i % 2) el.push(`<rect x="${ox}" y="${y}" width="${W}" height="${rowH}" fill="#f4f7fa"/>`);
+    place(col("material"), y + 15, ESC(r.material || ""));
+    place(col("item"), y + 15, ESC(cut(r.item, 52)));
+    place(col("po_no"), y + 15, ESC(r.po_no || ""));
+    place(col("po_date"), y + 15, ESC(ddmmm(r.po_date)));
+    place(col("grade"), y + 15, ESC(r.grade || ""));
+    place(col("po_qty"), y + 15, f(r.po_qty));
+    place(col("billed"), y + 15, f(r.billed));
+    place(col("balance"), y + 15, f(r.balance), { bold: true, fill: (n(r.balance) > 0.005 ? "#1e63c7" : "#8a94a0") });
+    place(col("sc"), y + 15, r.short_close ? "✓" : "", { fill: "#2e7d32", bold: true });
+    place(col("stock"), y + 15, f(r.stock));
+    place(col("ctl_plan"), y + 15, f(r.ctl_plan));
+    place(col("in_transit"), y + 15, f(r.in_transit));
+    place(col("a0_30"), y + 15, f(r.a0_30));
+    place(col("a31_60"), y + 15, f(r.a31_60));
+    place(col("a60"), y + 15, f(r.a60));
+    place(col("price"), y + 15, f(r.price));
+    tot.po_qty += n(r.po_qty); tot.billed += n(r.billed); tot.balance += n(r.balance); tot.stock += n(r.stock); tot.ctl_plan += n(r.ctl_plan); tot.in_transit += n(r.in_transit); tot.a0_30 += n(r.a0_30); tot.a31_60 += n(r.a31_60); tot.a60 += n(r.a60);
+    el.push(`<line x1="${ox}" y1="${y + rowH}" x2="${ox + W}" y2="${y + rowH}" stroke="#e3e9ef"/>`);
+    y += rowH;
+  });
+  el.push(`<rect x="${ox}" y="${y}" width="${W}" height="${rowH}" fill="#eef3f8"/>`);
+  place(col("item"), y + 15, "Total (" + rows.length + ")", { bold: true, fill: "#0e2a47" });
+  for (const k of ["po_qty", "billed", "balance", "stock", "ctl_plan", "in_transit", "a0_30", "a31_60", "a60"])
+    place(col(k), y + 15, f(r2(tot[k])), { bold: true, fill: k === "balance" ? "#1e63c7" : "#0e2a47" });
+  y += rowH;
+  for (const c of cols) if (c.x > ox + 0.5) el.push(`<line x1="${c.x}" y1="${top + headH}" x2="${c.x}" y2="${y}" stroke="#e3e9ef"/>`);
+  el.push(`<rect x="${ox}" y="${top}" width="${W}" height="${y - top}" fill="none" stroke="#c7d0da"/>`);
+  return { svg: el.join(""), height: y - oy };
+}
+
 export function chartsSvg(M, opt = {}) {
-  const W = 1100, P = 1100 - 40, H1 = 430, H2 = 400, H3 = 360;
+  const W = opt.report ? 1320 : 1100, P = W - 40, H1 = 430, H2 = 400, H3 = 360;
   const el = [];
   const report = !!opt.report;     // the emailed / WhatsApp image: Trend + Daily Cumulative only
   let y = 0;
@@ -289,6 +348,12 @@ export function chartsSvg(M, opt = {}) {
     M.cumMonths.map((m, i) => ({ name: m.label, color: cols[i], marker: i === 2 ? "circle" : "none", labels: i === 2, lastLabel: true, vals: m.pts })),
     { labelAll: true, maxLabels: 31, lblSize: 9.5 }));
   y += H2 + 16;
+  if (report) {
+    // PO STATUS (MIS) — full line-item table, stacked under the two charts
+    const pt = poTable(20, y, P, M);
+    el.push(pt.svg);
+    y += pt.height + 14;
+  }
   if (!report) {
   // 3. FISCAL YEAR (cumulative)
   el.push(linePanel(20, y, P, H3, "FISCAL YEAR", FY_MONTHS, [
