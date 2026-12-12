@@ -259,7 +259,7 @@ function linePanel(ox, oy, W, H, title, labels, series, opt = {}) {
 // ---------- PO STATUS (MIS) table for the report image ----------
 const cut = (s, k) => { s = String(s == null ? "" : s); return s.length > k ? s.slice(0, k - 1) + "…" : s; };
 function poTable(ox, oy, W, M) {
-  const rows = M.po || [];
+  const rows = (M.po || []).filter(p => p.status === "Open");   // active POs only (open balance, not completed/short-closed)
   const cols = [
     { k: "material", t: "Material No.", w: 90, a: "l" }, { k: "item", t: "Item", w: 250, a: "l" },
     { k: "po_no", t: "PO No.", w: 96, a: "l" }, { k: "po_date", t: "PO Dt.", w: 66, a: "l" },
@@ -276,7 +276,7 @@ function poTable(ox, oy, W, M) {
   const f = v => { if (v === null || v === undefined || v === "") return ""; const num = Number(String(v).replace(/,/g, "")); return isFinite(num) ? num.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : ESC(String(v)); };
   const el = [];
   const titleH = 30, headH = 26, rowH = 22;
-  el.push(`<text x="${ox + W / 2}" y="${oy + 20}" text-anchor="middle" font-size="16" font-weight="700" fill="#4a4a4a">PO STATUS (MIS)</text>`);
+  el.push(`<text x="${ox + W / 2}" y="${oy + 20}" text-anchor="middle" font-size="16" font-weight="700" fill="#4a4a4a">PO STATUS (MIS) — ACTIVE</text>`);
   let y = oy + titleH; const top = y;
   const place = (c, ty, val, o = {}) => { const tx = c.a === "r" ? c.x + c.ww - 6 : c.a === "c" ? c.x + c.ww / 2 : c.x + 6; const anc = c.a === "r" ? "end" : c.a === "c" ? "middle" : "start"; el.push(`<text x="${tx}" y="${ty}" text-anchor="${anc}" font-size="${o.size || 9.3}" ${o.bold ? 'font-weight="700"' : ""} fill="${o.fill || "#1a2233"}">${val}</text>`); };
   el.push(`<rect x="${ox}" y="${y}" width="${W}" height="${headH}" fill="#0e2a47"/>`);
