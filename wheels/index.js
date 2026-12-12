@@ -177,7 +177,7 @@ async function send(mobile, template, parameters) {
   const r = await fetch(`${base.replace(/\/$/, "")}/api/v1/sendTemplateMessage?whatsappNumber=${wa}`, {
     method: "POST",
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-    body: JSON.stringify({ template_name: template, broadcast_name: template, parameters })
+    body: JSON.stringify({ template_name: template, broadcast_name: "MIS_" + template, parameters })
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.result === false) throw new Error("WATI: " + (j.info || j.message || r.status));
