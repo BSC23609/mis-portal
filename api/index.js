@@ -3055,9 +3055,10 @@ async function handlerAuth(req, res){
 
     if (action === "login"){
       const email=String(body.email||"").trim().toLowerCase();
-      const r=await sql`select * from portal_users where lower(email)=${email}`;
+      // Email, or the group username set from the hub (portal_users.username; to_jsonb works before that column exists)
+      const r=await sql`select * from portal_users p where lower(email)=${email} or lower(to_jsonb(p)->>'username')=${email} order by (lower(email)=${email}) desc limit 1`;
       const u=r[0];
-      if(!u || !checkPw(body.password, u.pass_hash)) return json(res,401,{error:"Invalid email or password"});
+      if(!u || !checkPw(body.password, u.pass_hash)) return json(res,401,{error:"Invalid email/username or password"});
       const modules = u.is_admin ? PORTAL_MODULES : (u.modules||[]);
       const tok=await authSign({uid:u.id, email:u.email, admin:!!u.is_admin, modules, exp:Date.now()+AUTH_DAYS*864e5});
       if(!tok) return json(res,500,{error:"AUTH_SECRET not set on server"});
