@@ -258,6 +258,8 @@ function linePanel(ox, oy, W, H, title, labels, series, opt = {}) {
 }
 // ---------- PO STATUS (MIS) table for the report image ----------
 const cut = (s, k) => { s = String(s == null ? "" : s); return s.length > k ? s.slice(0, k - 1) + "…" : s; };
+// same grade row colours as the PO Status page: IS2062/YS240 light blue, YS350 blue, BSK46 yellow, else white
+const gradeFill = g => { g = String(g || "").toUpperCase().replace(/[\s-]/g, ""); return /^(IS2062|YS240)/.test(g) ? "#DBEEF4" : /^YS350/.test(g) ? "#558ED5" : /^BSK46/.test(g) ? "#FFFF00" : null; };
 function poTable(ox, oy, W, M) {
   const rows = (M.po || []).filter(p => p.status === "Open");   // active POs only (open balance, not completed/short-closed)
   const cols = [
@@ -277,6 +279,8 @@ function poTable(ox, oy, W, M) {
   const el = [];
   const titleH = 30, headH = 26, rowH = 22;
   el.push(`<text x="${ox + W / 2}" y="${oy + 20}" text-anchor="middle" font-size="16" font-weight="700" fill="#4a4a4a">PO STATUS (MIS) — ACTIVE</text>`);
+  // grade colour legend (right of title)
+  { let lx = ox + W - 310; const ly = oy + 20; for (const g of [["#DBEEF4", "IS2062/YS240"], ["#558ED5", "YS350"], ["#FFFF00", "BSK46"]]) { el.push(`<rect x="${lx}" y="${ly - 10}" width="12" height="12" fill="${g[0]}" stroke="#b9c3cd"/>`); el.push(`<text x="${lx + 16}" y="${ly}" font-size="10.5" fill="#555">${ESC(g[1])}</text>`); lx += 30 + g[1].length * 6; } }
   let y = oy + titleH; const top = y;
   const place = (c, ty, val, o = {}) => { const tx = c.a === "r" ? c.x + c.ww - 6 : c.a === "c" ? c.x + c.ww / 2 : c.x + 6; const anc = c.a === "r" ? "end" : c.a === "c" ? "middle" : "start"; el.push(`<text x="${tx}" y="${ty}" text-anchor="${anc}" font-size="${o.size || 9.3}" ${o.bold ? 'font-weight="700"' : ""} fill="${o.fill || "#1a2233"}">${val}</text>`); };
   el.push(`<rect x="${ox}" y="${y}" width="${W}" height="${headH}" fill="#0e2a47"/>`);
@@ -284,7 +288,10 @@ function poTable(ox, oy, W, M) {
   y += headH;
   const tot = { po_qty: 0, billed: 0, balance: 0, stock: 0, ctl_plan: 0, in_transit: 0, a0_30: 0, a31_60: 0, a60: 0 };
   rows.forEach((r, i) => {
-    if (i % 2) el.push(`<rect x="${ox}" y="${y}" width="${W}" height="${rowH}" fill="#f4f7fa"/>`);
+    const bg = gradeFill(r.grade);
+    if (bg) el.push(`<rect x="${ox}" y="${y}" width="${W}" height="${rowH}" fill="${bg}"/>`);
+    else if (i % 2) el.push(`<rect x="${ox}" y="${y}" width="${W}" height="${rowH}" fill="#f4f7fa"/>`);
+    const dark = bg === "#558ED5";   // YS350 row: dark blue, use black text for contrast
     place(col("material"), y + 15, ESC(r.material || ""));
     place(col("item"), y + 15, ESC(cut(r.item, 52)));
     place(col("po_no"), y + 15, ESC(r.po_no || ""));
@@ -292,7 +299,7 @@ function poTable(ox, oy, W, M) {
     place(col("grade"), y + 15, ESC(r.grade || ""));
     place(col("po_qty"), y + 15, f(r.po_qty));
     place(col("billed"), y + 15, f(r.billed));
-    place(col("balance"), y + 15, f(r.balance), { bold: true, fill: (n(r.balance) > 0.005 ? "#1e63c7" : "#8a94a0") });
+    place(col("balance"), y + 15, f(r.balance), { bold: true, fill: dark ? "#0b1d33" : (n(r.balance) > 0.005 ? "#1e63c7" : "#8a94a0") });
     place(col("sc"), y + 15, r.short_close ? "✓" : "", { fill: "#2e7d32", bold: true });
     place(col("stock"), y + 15, f(r.stock));
     place(col("ctl_plan"), y + 15, f(r.ctl_plan));
