@@ -239,8 +239,8 @@
 
   <div class="grid">
     <div class="panel">
-      <div class="panel-title">Daily Averages</div>
-      <div class="panel-sub">Avg minutes per day · completed only</div>
+      <div class="panel-title">Trips per Day</div>
+      <div class="panel-sub">Weighbridge documents created per day</div>
       <div class="chart-wrap"><canvas id="dailyChart"></canvas></div>
     </div>
     <div class="panel">
@@ -760,11 +760,10 @@ function buildCharts() {
   dailyChart = new Chart(document.getElementById('dailyChart'), {
     type: 'bar',
     data: { labels: [], datasets: [
-      { label: 'W-Time', data: [], backgroundColor: '#002b5f', borderRadius: 2 },
-      { label: 'B-Time', data: [], backgroundColor: '#C9A94E', borderRadius: 2 }
+      { label: 'Trips', data: [], backgroundColor: '#002b5f', borderRadius: 2 }
     ]},
     options: { ...common, responsive: true, maintainAspectRatio: false,
-      plugins: { ...common.plugins, legend: { display: true, position: 'top', labels: { color: '#6c757d', font: { family: 'JetBrains Mono', size: 10 }, boxWidth: 10 } } }
+      scales: { ...common.scales, y: { ...common.scales.y, beginAtZero: true, ticks: { ...common.scales.y.ticks, precision: 0 } } }
     }
   });
 
@@ -823,18 +822,14 @@ function update() {
       ? `${fmtRng(STATE.fromDate)} → ${fmtRng(STATE.toDate)}`
       : (ALL_DATES.length ? `${ALL_DATES[0]} → ${ALL_DATES[ALL_DATES.length-1]}` : '—');
 
-  // ===== Daily time chart =====
+  // ===== Trips-per-day chart (count of all weighbridge documents, not completed-only) =====
   const byDate = {};
-  validRows.forEach(r => {
-    if (!byDate[r.date]) byDate[r.date] = { w: 0, b: 0, n: 0 };
-    byDate[r.date].w += r.wTime;
-    byDate[r.date].b += r.bTime;
-    byDate[r.date].n++;
+  rows.forEach(r => {
+    byDate[r.date] = (byDate[r.date] || 0) + 1;
   });
   const dLabels = Object.keys(byDate).sort((a,b) => dateSortKey(a) - dateSortKey(b));
   dailyChart.data.labels = dLabels;
-  dailyChart.data.datasets[0].data = dLabels.map(d => rd(byDate[d].w / byDate[d].n));
-  dailyChart.data.datasets[1].data = dLabels.map(d => rd(byDate[d].b / byDate[d].n));
+  dailyChart.data.datasets[0].data = dLabels.map(d => byDate[d]);
   dailyChart.update();
 
   // ===== Customer cycle chart =====
