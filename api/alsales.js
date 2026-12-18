@@ -374,6 +374,20 @@ export async function sapSync(db, body) {
   }
   for (const r of disp) if (r.data.source === "sap" && r.data.sap_key && !seen.has(r.data.sap_key) && String(r.data.inv_date || "") >= from) {
     await db`delete from al_mis_rows where id=${r.id}`; out.removed++; }
+  // Excel-history rows are skipped above (never re-added from SAP), but their vendor should still match
+  // SAP's ship-to for the same invoice. Correct only the vendor when the party differs (normV, no churn).
+  const shipByInv = {}; for (const l of lines) if (l.inv_no != null) shipByInv[String(l.inv_no).trim()] = l.shipto;
+  for (const r of disp) {
+    const d = r.data || {}; if (d.source === "sap" || !d.inv_no) continue;
+    const ship = shipByInv[String(d.inv_no).trim()]; if (!ship) continue;
+    if (String(d.inv_date || "") < from) continue;
+    const want = vendorFor(ship);
+    if (want && d.vendor && normV(d.vendor) !== normV(want)) {
+      const nd = { ...d, vendor: want };
+      await db`update al_mis_rows set data=${JSON.stringify(nd)}::jsonb, updated_at=now(), updated_by='sap' where id=${r.id}`;
+      r.data = nd; out.updated++;
+    }
+  }
   let check = null; try { check = await sapCheck(db, lines, from, disp, new Set((body.cancelled || []).map(x => String(x).trim())), vendorFor); } catch (e) { check = { error: String(e.message || e) }; }
   return { ok: true, lines: lines.length, ...out, check };
 }
