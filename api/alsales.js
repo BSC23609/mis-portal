@@ -330,9 +330,10 @@ export async function sapSync(db, body) {
   const vendorFor = ship => {
     const k = normV(ship);
     for (const v of ven) for (const a of String(v.sap_names || "").split(/[,;\n]+/)) if (a.trim() && normV(a) === k) return v.name;
-    if (learned[k]) return Object.entries(learned[k]).sort((a, b) => b[1] - a[1])[0][0];
+    // exact SAP vendor code in the ship-to wins over the fuzzy "learned from Excel" guess
     const code = (/\((\d{5,})\)/.exec(ship || "") || [])[1];
     if (code) { const v = ven.find(v => String(v.code || "").includes(code)); if (v) return v.name; }
+    if (learned[k]) return Object.entries(learned[k]).sort((a, b) => b[1] - a[1])[0][0];
     const exact = ven.filter(v => normV(v.name) === k); if (exact.length === 1) return exact[0].name;
     const pre = ven.filter(v => { const n = normV(v.name); return n && (n.startsWith(k) || k.startsWith(n)); }); if (pre.length === 1) return pre[0].name;
     return String(ship || "").replace(/\(\s*\d{5,}\s*\)/, "").trim();
