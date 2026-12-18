@@ -257,7 +257,7 @@ function heatOf(l) { const m = /BATCH\s*NO\.?\s*[:\-]?\s*([A-Z0-9 ,\/]+)/i.exec(
 const toks = v => new Set(String(v || "").toUpperCase().replace(/\s+/g, "").split(/[,\/;]+/).filter(Boolean));
 const sameSet = (a, b) => { const A = toks(a), B = toks(b); if (A.size !== B.size) return false; for (const x of A) if (!B.has(x)) return false; return true; };
 // Field-by-field check of the Excel history against SAP (stored as al_mis_grid key 'sapcheck', shown on AL Tracker -> Excel vs SAP)
-async function sapCheck(db, lines, from, disp, cancelledInv) {
+async function sapCheck(db, lines, from, disp, cancelledInv, vendorFor) {
   const S = {}, X = {};
   for (const l of lines) { const k = String(l.inv_no); const o = S[k] = S[k] || { qty: 0, date: String(l.inv_date || "").slice(0, 10), po: new Set(), mat: new Set(), veh: String(l.vehicle || "").replace(/\s+/g, "").toUpperCase(), heat: new Set(), ship: l.shipto, desc: [] };
     o.qty += Number(l.qty) || 0; if (l.po_no) o.po.add(String(l.po_no).trim()); const m = (/R\d{7}/i.exec(l.freetxt || "") || [])[0]; if (m) o.mat.add(m.toUpperCase());
@@ -278,6 +278,25 @@ async function sapCheck(db, lines, from, disp, cancelledInv) {
     if (x.heat.size && s.heat.size && !sameSet(j(x.heat), j(s.heat))) add("Heat No.", j(x.heat), j(s.heat));
   }
   for (const k in S) if (!X[k] && S[k].date <= lastX && S[k].date >= from) rows.push({ inv_no: k, date: S[k].date, vendor: S[k].ship, field: "Invoice", excel: "missing in Excel", sap: S[k].qty.toFixed(3) + " MT · " + S[k].desc.join(" / ") });
+  // Vendor vs SAP ship-to: flag any dispatch row whose stored vendor matches neither the
+  // ship-to party nor the master name it resolves to (a wrong hand-typed/stale vendor SAP can't fix).
+  if (typeof vendorFor === "function") {
+    const shipByInv = {}; for (const l of lines) if (l.inv_no != null) shipByInv[String(l.inv_no).trim()] = l.shipto;
+    const flagged = new Set();
+    for (const r of disp) {
+      const d = r.data || {}; const inv = String(d.inv_no || "").trim();
+      if (!inv || flagged.has(inv)) continue;
+      const ship = shipByInv[inv]; if (!ship) continue;              // only invoices that exist in SAP
+      if (String(d.inv_date || "") < from) continue;                 // same window as the rest of the check
+      const stored = d.vendor; if (!stored) continue;
+      const ks = normV(stored), kr = normV(vendorFor(ship)), kp = normV(ship);
+      if (ks && ks !== kr && ks !== kp) {
+        flagged.add(inv);
+        rows.push({ inv_no: inv, date: d.inv_date || "", vendor: stored, field: "Vendor",
+          excel: stored + " (in app)", sap: vendorFor(ship) + "  — ship-to: " + ship });
+      }
+    }
+  }
   rows.sort((a, b) => (a.date || "").localeCompare(b.date || "") || a.inv_no.localeCompare(b.inv_no));
   const sum = {}; for (const r of rows) sum[r.field] = (sum[r.field] || 0) + 1;
   const res = { at: new Date().toISOString(), from, excel_invoices: Object.keys(X).length, sap_invoices: Object.keys(S).length, summary: sum, rows };
@@ -347,6 +366,6 @@ export async function sapSync(db, body) {
   }
   for (const r of disp) if (r.data.source === "sap" && r.data.sap_key && !seen.has(r.data.sap_key) && String(r.data.inv_date || "") >= from) {
     await db`delete from al_mis_rows where id=${r.id}`; out.removed++; }
-  let check = null; try { check = await sapCheck(db, lines, from, disp, new Set((body.cancelled || []).map(x => String(x).trim()))); } catch (e) { check = { error: String(e.message || e) }; }
+  let check = null; try { check = await sapCheck(db, lines, from, disp, new Set((body.cancelled || []).map(x => String(x).trim())), vendorFor); } catch (e) { check = { error: String(e.message || e) }; }
   return { ok: true, lines: lines.length, ...out, check };
 }
