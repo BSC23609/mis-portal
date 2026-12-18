@@ -241,8 +241,9 @@ export default async function handler(req, res) {
 // ======================= SAP feed (refresh_al_sales.ps1 -> POST ?fmt=sapsync) =======================
 // Every A/R invoice line billed to ASHOK LEYLAND LIMITED (7206270) since `from`. Rows that came from the
 // Excel import are history and are never touched; new invoices are added as source:'sap'. On later runs
-// SAP facts (qty, date, PO no, vehicle, heat, make) are refreshed, but vendor / material / item / grade /
-// remarks typed or corrected in the app are kept. A 'sap' row whose invoice disappeared (cancelled) is removed.
+// SAP facts (qty, date, PO no, vehicle, heat, make) are refreshed, and the vendor is re-derived from SAP's
+// current ship-to so a ship-to corrected in SAP flows through; material / item / grade / remarks typed or
+// corrected in the app are kept. A 'sap' row whose invoice disappeared (cancelled) is removed.
 const STOP = new Set(["PVT", "PRIVATE", "LTD", "LIMITED", "THE", "P", "CO", "AND", "INDIA"]);
 export const normV = s => String(s || "").toUpperCase().replace(/\(\s*\d{5,}\s*\)/g, " ").replace(/^U\d+\s*-\s*/, "")
   .replace(/[^A-Z0-9 ]+/g, " ").split(/\s+/).filter(w => w && !STOP.has(w)).join(" ");
@@ -353,6 +354,12 @@ export async function sapSync(db, body) {
     const ex = byKey[key];
     if (ex) {
       const d = { ...ex.data, ...fact };
+      // Vendor follows SAP's current ship-to: if the party no longer matches, re-derive and overwrite
+      // (so a ship-to corrected in SAP after the row was captured flows through). normV compare, so a
+      // formatting-only difference does not churn the value. To remap a messy ship-to, add a SAP-name
+      // alias in the Vendors master — the resolver respects it.
+      const wantVendor = vendorFor(l.shipto);
+      if (wantVendor && normV(d.vendor) !== normV(wantVendor)) d.vendor = wantVendor;
       for (const [k, v] of Object.entries({ vendor: vendorFor(l.shipto), material, item: (p && p.item) || (last && last.item) || l.desc, grade: (p && p.grade) || (last && last.grade) || GRADE_MAP[g] || g, po_date: p ? p.po_date : "" }))
         if (d[k] === undefined || d[k] === null || d[k] === "") d[k] = v;
       if (JSON.stringify(d) !== JSON.stringify(ex.data)) { await db`update al_mis_rows set data=${JSON.stringify(d)}::jsonb, updated_at=now(), updated_by='sap' where id=${ex.id}`; out.updated++; }
