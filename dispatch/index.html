@@ -295,7 +295,7 @@
 
 <script>
 // ============ CONFIG ============
-const DATA_URL = 'data.csv';
+const DATA_URL = 'https://raw.githubusercontent.com/BSC23609/bsc-stock-data/main/dispatch_data.csv';
 const SHEET_NAME_PREFERRED = null;  // not applicable for CSV; kept for compatibility
 const MAX_VALID_MINUTES = 720;       // 12 hours - drop rows above this from KPIs/charts (data entry errors)
 
@@ -365,7 +365,7 @@ async function loadData() {
       // fine but no new passes were recorded. Tell them apart with the feed's own heartbeat — mis_meta.json
       // 'generated', which refresh_stock rewrites every run. Only blame the server when the feed itself
       // has actually gone quiet; otherwise say plainly that the feed is live and the gap is on the data side.
-      const META_URL = 'https://raw.githubusercontent.com/BSC23609/bsc-stock-data/main/mis_meta.json';
+      const META_URL = 'https://raw.githubusercontent.com/BSC23609/bsc-stock-data/main/dispatch_meta.json';
       const RED={bg:'#fef3f2',bd:'#f5c6c2',fg:'#b42318'}, AMBER={bg:'#fffaeb',bd:'#f5d790',fg:'#a65d00'};
       const show = (html,c) => { banner.innerHTML=html; banner.style.display='block';
         banner.style.background=c.bg; banner.style.borderColor=c.bd; banner.style.color=c.fg; lu.style.color=c.fg; };
