@@ -26,14 +26,12 @@ $StockDir = $RepoDir
 $Cfg      = "C:\scripts\config.ini"
 $LogFile  = "C:\scripts\refresh_stock.log"
 
-# ---- dispatch (weighbridge) feed -> mis-portal repo -------------------------
-# This merges the old, flaky standalone weighbridge job into this single 15-min
-# job: one SAP connection, both feeds, one schedule. The dispatch CSV lives in a
-# DIFFERENT repo (mis-portal, which serves mis.bharatsteels.in), so it needs its
-# own clone. Point $DispatchRepo at your existing mis-portal clone; if the folder
-# is empty/absent the script clones it once from $DispatchRepoUrl.
-$DispatchRepo    = "C:\github\mis-portal"
-$DispatchRepoUrl = "https://github.com/BSC23609/mis-portal.git"
+# ---- dispatch (weighbridge) feed -> bsc-stock-data repo ---------------------
+# One SAP connection, both feeds, one schedule. The dispatch files now live in
+# bsc-stock-data (same repo as stock/wheels, $RepoDir) and are read by the
+# dispatch page via raw URL. They are NOT pushed to mis-portal any more: that
+# repo auto-deploys on every push, so a 15-min data push there froze the live
+# site once Vercel's deploy limit was hit. bsc-stock-data triggers no deploy.
 
 function Log($m){ "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss'))  $m" | Tee-Object -FilePath $LogFile -Append }
 
@@ -723,28 +721,24 @@ ORDER BY CASE T1.U_Machcode
   # the stock refresh above (already pushed) completely intact. data.csv simply
   # keeps its previous contents until the next 15-min run succeeds.
   try{
-    if(-not (Test-Path (Join-Path $DispatchRepo '.git'))){
-      Log "Dispatch repo missing at $DispatchRepo - cloning $DispatchRepoUrl ..."
-      $prevEap=$ErrorActionPreference; $ErrorActionPreference='Continue'
-      git clone $DispatchRepoUrl $DispatchRepo 2>&1 | Out-Null
-      $cloneRc=$LASTEXITCODE; $ErrorActionPreference=$prevEap
-      if($cloneRc -ne 0){ throw "clone failed (rc=$cloneRc) - point `$DispatchRepo at an existing mis-portal clone" }
-    }
     Log "Querying weighbridge (dispatch)..."
     $wb = Invoke-Sql $wbSql
     Log "  $($wb.Rows.Count) weighbridge rows"
-    if(@($wb.Rows).Count -eq 0){ throw "weighbridge query returned 0 rows - not overwriting data.csv" }
+    if(@($wb.Rows).Count -eq 0){ throw "weighbridge query returned 0 rows - not overwriting dispatch_data.csv" }
 
-    $DispatchDir = Join-Path $DispatchRepo 'dispatch'
-    if(-not (Test-Path $DispatchDir)){ New-Item $DispatchDir -ItemType Directory -Force | Out-Null }
-    [IO.File]::WriteAllText((Join-Path $DispatchDir 'data.csv'), (ConvertTo-CsvText $wb), $enc)
-    Log "dispatch\data.csv written ($($wb.Rows.Count) rows)."
+    # Dispatch data now rides the bsc-stock-data repo (same as stock/wheels), NOT mis-portal.
+    # mis-portal auto-deploys on every push, so pushing data.csv there every 15 min blew past
+    # Vercel's deploy limit and froze the live site. bsc-stock-data is not a Vercel project, so
+    # the dispatch page reads these two files by raw URL and updates without any redeploy.
+    [IO.File]::WriteAllText((Join-Path $RepoDir 'dispatch_data.csv'), (ConvertTo-CsvText $wb), $enc)
+    [IO.File]::WriteAllText((Join-Path $RepoDir 'dispatch_meta.json'), (@{ generated=$now.ToString('yyyy-MM-ddTHH:mm:ss'); rows=$wb.Rows.Count } | ConvertTo-Json -Compress), $enc)
+    Log "dispatch_data.csv written ($($wb.Rows.Count) rows)."
 
     $stamp=[DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
-    Invoke-GitSync -RepoDir $DispatchRepo -Message "dispatch refresh $stamp" -AddPaths @('dispatch/data.csv')
-    Log "Dispatch pushed. Done."
+    Invoke-GitSync -RepoDir $RepoDir -Message "dispatch refresh $stamp" -AddPaths @('dispatch_data.csv','dispatch_meta.json')
+    Log "Dispatch pushed to bsc-stock-data. Done."
   }
-  catch{ Log "WARN: dispatch refresh failed ($($_.Exception.Message)) - stock is unaffected; data.csv keeps its previous contents" }
+  catch{ Log "WARN: dispatch refresh failed ($($_.Exception.Message)) - stock is unaffected; dispatch_data.csv keeps its previous contents" }
 }
 catch{
   Log "ERROR: $($_.Exception.Message)"
