@@ -591,6 +591,20 @@ try{
   Log "Querying MIS stock...";    $misStock=Invoke-Sql $misStockSql;                 Log "  $($misStock.Rows.Count) rows"
   Log "Querying MIS sales...";    $misSales=Invoke-SqlDated $misSalesSql $StartDate;  Log "  $($misSales.Rows.Count) rows"
   Log "Querying MIS purchase..."; $misPurch=Invoke-SqlDated $misPurchSql $StartDate;  Log "  $($misPurch.Rows.Count) rows"
+  # Warehouse inventory (available = on-hand - committed + on-order), summed per warehouse/location
+  $whInvSql = @"
+SELECT ISNULL(L.Location,'(no location)') AS Location, W.WhsCode AS WhsCode, H.WhsName AS WhsName,
+       CAST(SUM(W.OnHand - W.IsCommited + W.OnOrder) AS decimal(18,3)) AS Available
+FROM OITM T0
+INNER JOIN OITW W ON W.ItemCode = T0.ItemCode
+INNER JOIN OWHS H ON H.WhsCode = W.WhsCode
+INNER JOIN OITB G ON G.ItmsGrpCod = T0.ItmsGrpCod
+LEFT JOIN OLCT L ON L.Code = H.Location
+WHERE T0.InvntItem = 'Y' AND W.OnHand <> 0
+GROUP BY L.Location, W.WhsCode, H.WhsName
+ORDER BY L.Location, W.WhsCode
+"@
+  Log "Querying warehouse inventory..."; $whInv=Invoke-Sql $whInvSql; Log "  $($whInv.Rows.Count) rows"
   Log "Querying job work...";     $jwFlow=Invoke-SqlDated $misJwFlowSql $StartDate;    $jwDocs=Invoke-SqlDated $misJwDocsSql $StartDate;  $jwBal=Invoke-Sql $misJwBalanceSql
   Log "  flow $($jwFlow.Rows.Count) - docs $($jwDocs.Rows.Count) - balance $($jwBal.Rows.Count) rows"
   Log "Querying Wheels India (WH45)..."; $wheels=Invoke-Sql $wheelsSql; Log "  $($wheels.Rows.Count) rows"
@@ -666,6 +680,7 @@ ORDER BY CASE T1.U_Machcode
   [IO.File]::WriteAllText("$StockDir\mis_stock.csv",    (ConvertTo-CsvText $misStock), $enc)
   [IO.File]::WriteAllText("$StockDir\mis_sales.csv",    (ConvertTo-CsvText $misSales), $enc)
   [IO.File]::WriteAllText("$StockDir\mis_purchase.csv", (ConvertTo-CsvText $misPurch), $enc)
+  [IO.File]::WriteAllText("$StockDir\warehouse_inventory.csv", (ConvertTo-CsvText $whInv), $enc)
   if($prodOk){ [IO.File]::WriteAllText("$StockDir\production.csv",   (ConvertTo-CsvText $prod), $enc) }
   [IO.File]::WriteAllText("$StockDir\mis_jobwork_flow.csv",    (ConvertTo-CsvText $jwFlow), $enc)
   [IO.File]::WriteAllText("$StockDir\mis_jobwork_docs.csv",    (ConvertTo-CsvText $jwDocs), $enc)
@@ -713,7 +728,7 @@ ORDER BY CASE T1.U_Machcode
     } finally { $ErrorActionPreference=$prevEap; Pop-Location }
   }
   $stamp=[DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
-  Invoke-GitSync -RepoDir $RepoDir -Message "stock refresh $stamp" -AddPaths @('coils.csv','plates.csv','mis_stock.csv','mis_sales.csv','mis_purchase.csv','production.csv','mis_jobwork_flow.csv','mis_jobwork_docs.csv','mis_jobwork_balance.csv','mis_meta.json','wheels_stock.csv','wheels_proddaily.csv','wheels_prod_schedule.csv','wheels_traceability.csv','wheels_statement_moves.csv','wheels_meta.json')
+  Invoke-GitSync -RepoDir $RepoDir -Message "stock refresh $stamp" -AddPaths @('coils.csv','plates.csv','mis_stock.csv','mis_sales.csv','mis_purchase.csv','warehouse_inventory.csv','production.csv','mis_jobwork_flow.csv','mis_jobwork_docs.csv','mis_jobwork_balance.csv','mis_meta.json','wheels_stock.csv','wheels_proddaily.csv','wheels_prod_schedule.csv','wheels_traceability.csv','wheels_statement_moves.csv','wheels_meta.json')
   Log "Pushed. Done."
 
   # ======================= DISPATCH (weighbridge) =======================

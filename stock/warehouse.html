@@ -1,0 +1,67 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Inventory Warehouse — Bharat Steel MIS</title><link rel="icon" type="image/png" href="BSC.png"/>
+<script>window.PORTAL={module:'stock',screen:'warehouse'}</script>
+<style>#tbl tr.grp td{background:#eef3f7;color:#234;border-top:2px solid #d4dde6}</style>
+</head><body>
+<div class="pw">
+  <div id="errbox"></div>
+  <div class="filters">
+    <input type="search" id="q" placeholder="Search location / warehouse…" oninput="draw()"/>
+    <button class="pbtn" style="background:var(--blue);border-color:var(--blue)" onclick="dl()">Download CSV</button>
+    <span class="fcount" id="fcount"></span>
+  </div>
+  <div class="kpis" id="kpis" style="margin:8px 0"></div>
+  <div class="card"><h3>Available stock by warehouse <span class="r" id="sub"></span></h3><div class="tblwrap scroll" id="tbl"></div></div>
+  <footer id="foot"></footer>
+</div>
+<script src="../_portal.js"></script>
+<script>
+let ROWS=[];
+function filtered(){
+  const q=($('q').value||'').toLowerCase();
+  return ROWS.filter(r=>!q || r.Location.toLowerCase().includes(q) || r.WhsCode.toLowerCase().includes(q) || r.WhsName.toLowerCase().includes(q));
+}
+function draw(){
+  const rs=filtered();
+  const groups={};
+  rs.forEach(r=>{(groups[r.Location]||(groups[r.Location]=[])).push(r);});
+  const locs=Object.keys(groups).sort();
+  const grand=rs.reduce((a,r)=>a+r.Available,0);
+  $('sub').textContent=`${rs.length} warehouse${rs.length===1?'':'s'} · ${locs.length} location${locs.length===1?'':'s'} · ${f3(grand)} MT`;
+  $('fcount').textContent=`${rs.length} warehouses`;
+  if(!rs.length){ $('tbl').innerHTML='<div class="empty">No warehouse stock yet. It appears once the stock feed has run.</div>'; return; }
+  let body='';
+  locs.forEach(loc=>{
+    const g=groups[loc].slice().sort((a,b)=>a.WhsCode.localeCompare(b.WhsCode,undefined,{numeric:true}));
+    const sub=g.reduce((a,r)=>a+r.Available,0);
+    body+=`<tr class="grp"><td colspan="3"><b>${esc(loc)}</b></td><td class="num"><b>${f3(sub)}</b></td></tr>`;
+    body+=g.map(r=>`<tr><td class="muted">${esc(loc)}</td><td><b>${esc(r.WhsCode)}</b></td><td>${esc(r.WhsName)}</td><td class="num">${f3(r.Available)}</td></tr>`).join('');
+  });
+  $('tbl').innerHTML=`<table><thead><tr><th>Location</th><th>Whse Code</th><th>Whse Name</th><th class="num">Available (MT)</th></tr></thead><tbody>
+    ${body}
+    <tr class="tot"><td colspan="3">Grand Total</td><td class="num">${f3(grand)}</td></tr></tbody></table>`;
+}
+function drawKpis(){
+  const grand=ROWS.reduce((a,r)=>a+r.Available,0);
+  const locs=new Set(ROWS.map(r=>r.Location)).size;
+  $('kpis').innerHTML=`
+    <div class="kpi"><div class="lab">Total available</div><div class="val">${f3(grand)} <small>MT</small></div></div>
+    <div class="kpi"><div class="lab">Warehouses</div><div class="val">${ROWS.length}</div></div>
+    <div class="kpi"><div class="lab">Locations</div><div class="val">${locs}</div></div>`;
+}
+function dl(){
+  const rs=filtered(),head=['Location','WhsCode','WhsName','Available'];
+  const csv=[head.join(',')].concat(rs.map(r=>[`"${r.Location}"`,r.WhsCode,`"${r.WhsName}"`,r.Available].join(','))).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='inventory_warehouse_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
+}
+(async function(){
+  try{
+    const txt=await fetch(DATA_BASE+'/warehouse_inventory.csv?t='+Date.now()).then(r=>r.ok?r.text():'');
+    ROWS=parseCSV(txt).map(r=>({Location:(r.Location||'').trim()||'—',WhsCode:(r.WhsCode||'').trim(),WhsName:(r.WhsName||'').trim(),Available:parseFloat(r.Available)||0})).filter(r=>r.WhsCode);
+  }catch(e){ $('errbox').innerHTML='<div class="err">Couldn\'t load warehouse data.</div>'; return; }
+  $('foot').textContent=`${ROWS.length} warehouses · available = On-hand − committed + on-order`;
+  drawKpis(); draw();
+})();
+</script>
+</body></html>

@@ -37,6 +37,7 @@
         {id:'sheets', label:'Sheet Stock List', href:BASE+'/stock/sheets.html'},
         {id:'coils',  label:'Coil Stock List', href:BASE+'/stock/coils.html'},
         {id:'monthly',label:'Monthly Stock List', href:BASE+'/stock/monthly.html'},
+        {id:'warehouse',label:'Inventory Warehouse', href:BASE+'/stock/warehouse.html'},
     ]},
     { id:'dispatch', label:'Dispatch', href:BASE+'/dispatch/index.html', screens:[] },
     { id:'nmdc', label:'NMDC', href:BASE+'/nmdc/index.html', screens:[] },
