@@ -72,6 +72,7 @@ SELECT
     T0.BatchNum, T0.U_CoilNo,
     T0.Quantity, T0.WhsCode,
     B.BinCode AS [Bin],
+    ISNULL(C.CardName,'') AS [Owner],
     T0.BaseNum AS [GRPONo],
     (SELECT MAX(A.DocDate) FROM OPDN A WHERE A.DocNum = T0.BaseNum) AS [GRPODate]
 FROM OIBT T0
@@ -79,7 +80,8 @@ INNER JOIN OITM I ON T0.ItemCode = I.ItemCode
 LEFT JOIN OBTN BT ON BT.ItemCode = T0.ItemCode AND BT.DistNumber = T0.BatchNum
 LEFT JOIN OBBQ Q  ON Q.ItemCode = BT.ItemCode AND Q.SnBMDAbs = BT.AbsEntry AND Q.WhsCode = T0.WhsCode
 LEFT JOIN OBIN B  ON B.AbsEntry = Q.BinAbs
-WHERE T0.Quantity > 0 AND T0.WhsCode IN ('38','22')
+LEFT JOIN OCRD C  ON C.CardCode = T0.U_VendCode
+WHERE T0.Quantity > 0 AND T0.WhsCode IN ('38','22','53')
 ORDER BY T0.ItemCode, T0.BatchNum, B.BinCode
 "@
 
