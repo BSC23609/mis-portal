@@ -1,0 +1,65 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Structural Stock — Bharat Steel MIS</title><link rel="icon" type="image/png" href="BSC.png"/>
+<script>window.PORTAL={module:'stock',screen:'structural'}</script>
+<style>#tbl tr.grp td{background:#eef3f7;color:#234;border-top:2px solid #d4dde6}</style>
+</head><body>
+<div class="pw">
+  <div id="errbox"></div>
+  <div class="filters">
+    <input type="search" id="q" placeholder="Search item / code / grade…" oninput="draw()"/>
+    <label>Group <select id="grp" onchange="draw()"><option value="">All groups</option></select></label>
+    <label>Grade <select id="grade" onchange="draw()"><option value="">All grades</option></select></label>
+    <button class="pbtn" style="background:var(--blue);border-color:var(--blue)" onclick="dl()">Download Excel</button>
+    <span class="fcount" id="fcount"></span>
+  </div>
+  <div class="card"><h3>Structural stock <span class="r" id="sub"></span></h3><div class="tblwrap scroll" id="tbl"></div></div>
+  <footer id="foot"></footer>
+</div>
+<script src="../_portal.js"></script>
+<script src="_stockdata.js"></script>
+<script>
+let S={};
+const isStruct=r=>{const g=(r.Group||'').toUpperCase();return g.includes('STRUCTURAL')||g.includes('STRL');};
+const whs=c=>(window.LOCNAME&&window.LOCNAME[c])||('Whse '+c);
+function rows(){
+  const q=($('q').value||'').toLowerCase(),g=$('grp').value,gr=$('grade').value;
+  return S.STOCK.filter(isStruct)
+    .filter(r=>(!g||r.Group===g)&&(!gr||r.Grade===gr)&&(!q||r.ItemName.toLowerCase().includes(q)||(r.ItemCode||'').toLowerCase().includes(q)||(r.Grade||'').toLowerCase().includes(q)))
+    .sort((a,b)=>b.OnHand-a.OnHand);
+}
+function draw(){
+  const rs=rows();
+  const groups={}; rs.forEach(r=>{(groups[r.Group]||(groups[r.Group]=[])).push(r);});
+  const gk=Object.keys(groups).sort();
+  const toh=rs.reduce((a,r)=>a+r.OnHand,0), tav=rs.reduce((a,r)=>a+r.Available,0);
+  $('sub').textContent=`${rs.length} items · ${f3(toh)} MT on-hand · ${f3(tav)} MT available`;
+  $('fcount').textContent=`${rs.length} items`;
+  if(!rs.length){ $('tbl').innerHTML='<div class="empty">No structural stock matches.</div>'; return; }
+  let body='';
+  gk.forEach(g=>{
+    const items=groups[g];
+    const soh=items.reduce((a,r)=>a+r.OnHand,0), sav=items.reduce((a,r)=>a+r.Available,0);
+    body+=`<tr class="grp"><td colspan="4"><b>${esc(g)}</b> · ${items.length} items</td><td class="num"><b>${f3(soh)}</b></td><td class="num"><b>${f3(sav)}</b></td></tr>`;
+    body+=items.map(r=>`<tr><td><b>${esc(r.ItemName)}</b><div class="muted">${esc(r.ItemCode)}</div></td><td><span class="tag">${esc(r.Brand)}</span></td><td class="muted">${esc(r.Grade||'—')}</td><td class="muted">${esc(whs(r.WhsCode))}</td><td class="num"><b>${f3(r.OnHand)}</b></td><td class="num">${f3(r.Available)}</td></tr>`).join('');
+  });
+  $('tbl').innerHTML=`<table><thead><tr><th>Item</th><th>Brand</th><th>Grade</th><th>Warehouse</th><th class="num">On-hand (MT)</th><th class="num">Available (MT)</th></tr></thead><tbody>
+    ${body}
+    <tr class="tot"><td colspan="4">Grand Total</td><td class="num">${f3(toh)}</td><td class="num">${f3(tav)}</td></tr></tbody></table>`;
+}
+function dl(){
+  const rs=rows(),head=['ItemCode','ItemName','Group','Brand','Grade','WhsCode','Warehouse','OnHand','Committed','Available'];
+  const csv=[head.join(',')].concat(rs.map(r=>[r.ItemCode,`"${r.ItemName}"`,`"${r.Group}"`,r.Brand,`"${r.Grade||''}"`,r.WhsCode,`"${whs(r.WhsCode)}"`,r.OnHand,r.Committed,r.Available].join(','))).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='structural_stock_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
+}
+(async function(){
+  try{S=await loadStock();}catch(e){$('errbox').innerHTML='<div class="err">Couldn\'t load stock data.</div>';return;}
+  const st=S.STOCK.filter(isStruct);
+  const fill=(id,vals)=>{const el=$(id);el.innerHTML=el.options[0].outerHTML+vals.map(v=>`<option>${esc(v)}</option>`).join('');};
+  fill('grp',[...new Set(st.map(r=>r.Group))].sort());
+  fill('grade',[...new Set(st.map(r=>r.Grade).filter(Boolean))].sort());
+  $('foot').textContent=`${st.length} structural items`;
+  draw();
+})();
+</script>
+</body></html>
