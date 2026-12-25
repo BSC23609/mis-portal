@@ -178,6 +178,15 @@ var fromSerial = (v) => typeof v === "number" && v > 2e4 ? new Date(Math.round((
 // lib/wati.js
 function watiBase(){ return process.env.WATI_API_URL || process.env.WATI_ENDPOINT || process.env.WATI_BASE_URL || ""; }
 function watiKey(){ return (process.env.WATI_API_KEY || process.env.WATI_ACCESS_TOKEN || process.env.WATI_TOKEN || "").replace(/^Bearer\s+/i, ""); }
+// ---- Job Work Stock Statement DAILY AUTO-SEND pause (per user request, 25 Dec 2026) ----
+// The Wheels India Job Work Stock Statement figures differ from physical stock, so the daily
+// automatic sends are held until the user says to resume. This stops ONLY the Job Work Stock
+// report (morning 10:00 amJw* + evening 6:30 jwSend* + legacy cron trigger), on both email and
+// WhatsApp. Daily Stock, Daily Production, Production Plan, Management and Ashok Leyland are
+// unaffected, and the manual "Send now"/test buttons still work so it can be sent by hand.
+// TO RESUME: set this to false and redeploy.
+const JW_STOCK_AUTOSEND_OFF = true;
+
 // Global send kill switch (checkbox on the Send Log page). Cached ~8s so a blast of
 // sends doesn't hammer the DB; the toggle handler busts the cache for instant effect.
 let _pauseCache = { v:false, t:0 };
@@ -836,6 +845,7 @@ async function jwAlreadyDone(channel){
 async function jwSendEmail(req, once){
   if(await isSendPaused()){ await logSend({report:'wheels_stock_eve',channel:'email',status:'skipped',detail:'global send pause is ON'}); return { skipped:'paused' }; }
   if(once && await jwAlreadyDone('email')) return { skipped:'already sent today' };
+  if(JW_STOCK_AUTOSEND_OFF){ await logSend({report:'wheels_stock_eve',channel:'email',status:'skipped',detail:'Job Work Stock daily auto-send paused by request (report differs from physical stock) — manual Send now still works'}); return { skipped:'jw autosend off' }; }
   const base = (process.env.PUBLIC_URL || `https://${req.headers.host}`).replace(/\/$/, "");
   const stamp = new Date().toISOString().slice(0,10).replace(/-/g,"");
   let s2={}; try{ const r=await sql`select mail_cc, mail_body from wheels_settings where id=1`; s2=r[0]||{}; }catch(e){}
@@ -856,6 +866,7 @@ async function jwSendEmail(req, once){
 async function jwSendWhatsapp(req, once){
   if(await isSendPaused()){ await logSend({report:'wheels_stock_eve',channel:'whatsapp',status:'skipped',detail:'global send pause is ON'}); return { skipped:'paused' }; }
   if(once && await jwAlreadyDone('whatsapp')) return { skipped:'already sent today' };
+  if(JW_STOCK_AUTOSEND_OFF){ await logSend({report:'wheels_stock_eve',channel:'whatsapp',status:'skipped',detail:'Job Work Stock daily auto-send paused by request (report differs from physical stock) — manual Send now still works'}); return { skipped:'jw autosend off' }; }
   const tmpl = process.env.WHEELS_WA_TEMPLATE;
   if(!tmpl){ await logSend({report:'wheels_stock_eve',channel:'whatsapp',status:'skipped',detail:'WHEELS_WA_TEMPLATE not set'}); return { skipped:'WHEELS_WA_TEMPLATE not set' }; }
   const recips = await wheelsRecipients();
@@ -885,6 +896,7 @@ async function amDone(report, channel){
 async function amJwEmail(req){
   if(await isSendPaused()){ await logSend({report:'wheels_stock',channel:'email',status:'skipped',detail:'global send pause is ON'}); return {skipped:'paused'}; }
   if(await amDone('wheels_stock','email')) return {skipped:'already sent today'};
+  if(JW_STOCK_AUTOSEND_OFF){ await logSend({report:'wheels_stock',channel:'email',status:'skipped',detail:'Job Work Stock daily auto-send paused by request (report differs from physical stock) — manual Send now still works'}); return {skipped:'jw autosend off'}; }
   const base=(process.env.PUBLIC_URL||`https://${req.headers.host}`).replace(/\/$/,"");
   const stamp=new Date().toISOString().slice(0,10).replace(/-/g,"");
   let s2={}; try{ const r=await sql`select mail_to, mail_cc, mail_body, mail_subject from wheels_settings where id=1`; s2=r[0]||{}; }catch(e){}
@@ -902,6 +914,7 @@ async function amJwEmail(req){
 async function amJwWa(req){
   if(await isSendPaused()){ await logSend({report:'wheels_stock',channel:'whatsapp',status:'skipped',detail:'global send pause is ON'}); return {skipped:'paused'}; }
   if(await amDone('wheels_stock','whatsapp')) return {skipped:'already sent today'};
+  if(JW_STOCK_AUTOSEND_OFF){ await logSend({report:'wheels_stock',channel:'whatsapp',status:'skipped',detail:'Job Work Stock daily auto-send paused by request (report differs from physical stock) — manual Send now still works'}); return {skipped:'jw autosend off'}; }
   const tmpl=process.env.WHEELS_WA_TEMPLATE;
   if(!tmpl){ await logSend({report:'wheels_stock',channel:'whatsapp',status:'skipped',detail:'WHEELS_WA_TEMPLATE not set'}); return {skipped:'WHEELS_WA_TEMPLATE not set'}; }
   const recips=await wheelsRecipients();
@@ -1381,6 +1394,7 @@ async function handlerWheels(req, res){
         if (!process.env.CRON_SECRET) return json(res, 503, { error: "CRON_SECRET not set" });
         if (auth !== "Bearer " + process.env.CRON_SECRET) return json(res, 401, { error: "unauthorized" });
         if (await isSendPaused()) { await logSend({report:'wheels_stock',channel:'whatsapp',status:'skipped',detail:'global send pause is ON'}); return json(res, 200, { ok:true, skipped:"global send pause is ON" }); }
+        if (JW_STOCK_AUTOSEND_OFF) return json(res, 200, { ok:true, skipped:"Job Work Stock daily auto-send paused by request" });
         const tmpl = process.env.WHEELS_WA_TEMPLATE;
         if (!tmpl) return json(res, 400, { error: "WHEELS_WA_TEMPLATE not set" });
         // Job Work Stock on WhatsApp → everyone who ticked its WhatsApp box in Recipients.
