@@ -187,6 +187,11 @@ function watiKey(){ return (process.env.WATI_API_KEY || process.env.WATI_ACCESS_
 // TO RESUME: set this to false and redeploy.
 const JW_STOCK_AUTOSEND_OFF = true;
 
+// ---- Daily Stock (company-wide) DAILY AUTO-SEND pause (per user request, 26 Dec 2026) ----
+// Holds the morning 10:00 Daily Stock email + WhatsApp (amDsEmail/amDsWa) until the user says to
+// resume. Other reports and the manual "Send now" are unaffected. TO RESUME: set this to false and redeploy.
+const DAILY_STOCK_AUTOSEND_OFF = true;
+
 // Global send kill switch (checkbox on the Send Log page). Cached ~8s so a blast of
 // sends doesn't hammer the DB; the toggle handler busts the cache for instant effect.
 let _pauseCache = { v:false, t:0 };
@@ -931,6 +936,7 @@ async function amJwWa(req){
 async function amDsEmail(req){
   if(await isSendPaused()){ await logSend({report:'daily_stock',channel:'email',status:'skipped',detail:'global send pause is ON'}); return {skipped:'paused'}; }
   if(await amDone('daily_stock','email')) return {skipped:'already sent today'};
+  if(DAILY_STOCK_AUTOSEND_OFF){ await logSend({report:'daily_stock',channel:'email',status:'skipped',detail:'Daily Stock daily auto-send paused by request — manual Send now still works'}); return {skipped:'daily stock autosend off'}; }
   let to=[]; try{ const r=await sql`select mgmt_mail_to from wheels_settings where id=1`; to=(r[0]?.mgmt_mail_to)||[]; }catch(e){}
   if(!to.length){ await logSend({report:'daily_stock',channel:'email',status:'skipped',detail:'no email recipients saved'}); return {skipped:'no email recipients'}; }
   try{
@@ -945,6 +951,7 @@ async function amDsEmail(req){
 async function amDsWa(req){
   if(await isSendPaused()){ await logSend({report:'daily_stock',channel:'whatsapp',status:'skipped',detail:'global send pause is ON'}); return {skipped:'paused'}; }
   if(await amDone('daily_stock','whatsapp')) return {skipped:'already sent today'};
+  if(DAILY_STOCK_AUTOSEND_OFF){ await logSend({report:'daily_stock',channel:'whatsapp',status:'skipped',detail:'Daily Stock daily auto-send paused by request — manual Send now still works'}); return {skipped:'daily stock autosend off'}; }
   const tmpl=process.env.WHEELS_WA_DAILY_TEMPLATE || process.env.WHEELS_WA_PROD_TEMPLATE;
   if(!tmpl){ await logSend({report:'daily_stock',channel:'whatsapp',status:'skipped',detail:'WHEELS_WA_DAILY_TEMPLATE not set'}); return {skipped:'WHEELS_WA_DAILY_TEMPLATE not set'}; }
   const recips=await wheelsRecipients();
