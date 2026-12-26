@@ -1254,6 +1254,9 @@ async function handlerWheels(req, res){
       out.jw_whatsapp = await amJwWa(req).catch(e=>({error:String(e.message||e)}));
       out.ds_email    = await amDsEmail(req).catch(e=>({error:String(e.message||e)}));
       out.ds_whatsapp = await amDsWa(req).catch(e=>({error:String(e.message||e)}));
+      // Daily Production — now on the 10:00 AM auto-send (email + WhatsApp), alongside Daily Stock.
+      out.dp_email    = await amDpEmail(req).catch(e=>({error:String(e.message||e)}));
+      out.dp_whatsapp = await amDpWa(req).catch(e=>({error:String(e.message||e)}));
       // AL Sales Dashboard (Trend + Daily Cumulative Sales graphs) — 10:00 AM with the other morning reports
       out.almis_snapshot = await almisSnapshot();
       out.almis_email    = await almisSendEmail(req).catch(e=>({error:String(e.message||e)}));
