@@ -189,8 +189,8 @@ const JW_STOCK_AUTOSEND_OFF = true;
 
 // ---- Daily Stock (company-wide) DAILY AUTO-SEND pause (per user request, 26 Dec 2026) ----
 // Holds the morning 10:00 Daily Stock email + WhatsApp (amDsEmail/amDsWa) until the user says to
-// resume. Other reports and the manual "Send now" are unaffected. TO RESUME: set this to false and redeploy.
-const DAILY_STOCK_AUTOSEND_OFF = true;
+// resume. Other reports and the manual "Send now" are unaffected. TO PAUSE AGAIN: set this to true and redeploy.
+const DAILY_STOCK_AUTOSEND_OFF = false;
 
 // Global send kill switch (checkbox on the Send Log page). Cached ~8s so a blast of
 // sends doesn't hammer the DB; the toggle handler busts the cache for instant effect.
