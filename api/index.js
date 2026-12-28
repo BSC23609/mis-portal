@@ -969,8 +969,11 @@ async function amDpEmail(req){
   if(await isSendPaused()){ await logSend({report:'production',channel:'email',status:'skipped',detail:'global send pause is ON'}); return {skipped:'paused'}; }
   if(await amDone('production','email')) return {skipped:'already sent today'};
   let s7={}; try{ const r=await sql`select prod_mail_to, prod_format from wheels_settings where id=1`; s7=r[0]||{}; }catch(e){}
-  const to=(s7.prod_mail_to||[]);
-  if(!to.length){ await logSend({report:'production',channel:'email',status:'skipped',detail:'no email recipients saved'}); return {skipped:'no email recipients'}; }
+  // Recipients: everyone ticked for Daily Production email in Recipients (dp_email) PLUS the legacy
+  // prod_mail_to box, de-duplicated — so it is managed in the same place as the WhatsApp ticks.
+  const recips=await wheelsRecipients();
+  const to=[...new Set([...(s7.prod_mail_to||[]), ...recipientEmails(recips,'dp_email')])];
+  if(!to.length){ await logSend({report:'production',channel:'email',status:'skipped',detail:'no recipients ticked for Daily Production email'}); return {skipped:'no email recipients'}; }
   try{
     const fmtv=(s7.prod_format)||"image";
     const stamp=new Date().toISOString().slice(0,10).replace(/-/g,"");
