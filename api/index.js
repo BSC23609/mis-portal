@@ -2188,7 +2188,19 @@ async function prodModel(holidays){
   const rows = await wheelsProdData();
   if(holidays===undefined) holidays = await prodHolidays();
   const {y,m,d}=istYMD();
-  const base=lastWorkingDay(y,m,d,holidays);
+  const todayISO=`${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+  // parse rows once
+  const R=rows.map(r=>({ ds:String(r["Date"]||"").slice(0,10), mc:String(r["Machine"]||"").trim(),
+                         tot:parseFloat(r["Total Qty"])||0, wh:parseFloat(r["Wheels Qty"])||0 }))
+              .filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(r.ds));
+  // Anchor the report to the MOST RECENT day we actually have production for (on or before today),
+  // so it follows live production across month/year boundaries instead of sliding back to an empty
+  // "last working day" (which, right after New Year, landed on 31-Dec and showed all zeros even
+  // though the plant was producing). Fall back to the last working day only if there is no data.
+  const dataDays=R.map(r=>r.ds).filter(ds=>ds<=todayISO);
+  const base = dataDays.length
+    ? (()=>{ const mx=dataDays.reduce((a,b)=>b>a?b:a); const p=mx.split("-").map(Number); return new Date(Date.UTC(p[0],p[1]-1,p[2],12)); })()
+    : lastWorkingDay(y,m,d,holidays);
   const baseISO=isoUTC(base);
   const bY=base.getUTCFullYear(), bM=base.getUTCMonth(), bD=base.getUTCDate();
   const monStart=isoUTC(new Date(Date.UTC(bY,bM,1,12)));
@@ -2199,10 +2211,6 @@ async function prodModel(holidays){
   const lmStart=isoUTC(new Date(Date.UTC(ly,lmo,1,12)));
   const lmEndDt=new Date(Date.UTC(ly,lmo,lmDay,12));
   const lmEnd=isoUTC(lmEndDt);
-  // parse rows once
-  const R=rows.map(r=>({ ds:String(r["Date"]||"").slice(0,10), mc:String(r["Machine"]||"").trim(),
-                         tot:parseFloat(r["Total Qty"])||0, wh:parseFloat(r["Wheels Qty"])||0 }))
-              .filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(r.ds));
   const sum=(fld,mc,from,to)=>R.reduce((a,r)=>{ if(mc&&r.mc!==mc)return a; if(from&&r.ds<from)return a; if(to&&r.ds>to)return a; return a+r[fld]; },0);
   const fmt=n=>String(Math.round(n||0)); // Production report: whole numbers (MT), rounded
   // Section A: Total production (all grades) by machine
